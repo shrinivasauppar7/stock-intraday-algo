@@ -214,7 +214,7 @@ strategy:
 ai:
   trading:
     enabled: ${AI_TRADING_ENABLED:true}
-    max-trades-per-day: 2
+    max-trades-per-day: 5
     max-concurrent: 2
     min-confidence: 0.60
     min-rr: 2.0
@@ -223,15 +223,47 @@ ai:
     scanner-enabled: true
 
 # ================================
-# MANUAL SWING TRADING MODULE
-# Completely independent module — manual CNC swing trades initiated from
-# the UI. Zero shared config keys with AI/News; own dedicated namespace.
+# SWING TAB - INTRADAY DAILY-LEVEL RETEST STRATEGY
+# Replaced the old Manual Swing + Auto Swing module. Intraday (MIS),
+# LONG and SHORT, stocks from Momentum's sector selection, entries on
+# retests of MAJOR daily levels (up to 3 retests per level), exit by 15:15.
+# All values below are the code defaults - listed so they can be tuned.
+# ================================
+swing-retest:
+  enabled: true                    # LIVE from first deploy (explicit decision)
+  capital: 10000
+  max-trades-per-day: 3            # one open at a time
+  selection-time: "09:25"
+  entry-cutoff-time: "14:45"
+  force-exit-time: "15:15"
+  rescan-interval-minutes: 15
+  # Major levels only: prev day high/low, prev week high/low, and daily
+  # S/R zones with 3+ swing pivots (3 days each side) in the last 90 days.
+  level-lookback-days: 90
+  pivot-strength: 3
+  min-level-touches: 3
+  level-merge-daily-atr: 0.3
+  arm-atr: 0.2
+  retest-tolerance-atr: 0.15
+  kill-atr: 0.3
+  max-retests-per-level: 3
+  max-retest-volume-multiple: 1.5
+  stop-atr: 0.3
+  min-room-r: 1.5
+  default-target-r: 2.0
+  partial-at-r: 1.0
+  trail-atr: 1.0
+
+# ================================
+# LEGACY: the manual-swing keys below no longer drive any trading (the
+# Manual/Auto Swing code was removed). ManualSwingConfig is kept only for
+# its scheduler thread beans, so these keys are harmless.
 # ================================
 manual-swing:
   profit-target-pct: 5.0           # quick-exit threshold, see service docstring
   force-exit-time: "09:20"         # unconditional exit time, day after purchase
   market-open-time: "09:15"
-  market-close-time: "14:55"
+  market-close-time: "15:30"
   monitoring-interval-ms: 60000    # scheduler tick — 1 min, swing-trade granularity
   order-poll-interval-ms: 3000     # fill-confirmation poll, same cadence as rest of app
   order-poll-max-attempts: 10
@@ -274,26 +306,7 @@ manual-swing:
   stock-yearly-min-pct: 70.0  # REPURPOSED: was sector-level 60%, now the
     # NEW stock-level yearly gate at 70%, added
   # per explicit instruction this revision
-momentum-stock-of-day:
-  enabled: true         # keep false until you've watched a live day first
-  selection-time: "09:30"
-  top-sectors-count: 4
-  top-stocks-per-sector: 2
-  capital: 10000.0
-  min-consolidation-candles: 2
-  max-consolidation-candles: 8
-  candle-interval: "5minute"
-  max-candle-body-pct: 0.003
-  volatility-reject-multiple: 2.0
-  risk-reward-ratio: 1.5
-  max-trades-per-day: 2
-  trailing-stop-consolidation-range-multiple: 0.5
-  monitoring-interval-ms: 60000
-  force-exit-time: "15:00"
-  order-poll-interval-ms: 3000
-  order-poll-max-attempts: 10
-  pullback-enabled: true
-  pullback-log-only: false
+
 # ================================
 # HERO OR ZERO — MONTHLY EXPIRY OPTIONS STRATEGY
 #
@@ -316,14 +329,9 @@ momentum-stock-of-day:
 # own MarketHolidayChecker) were compiled from public sources, NOT
 # verified against NSE/BSE's own official JS-rendered calendar
 # directly. Verify both before trusting this with real capital.
-
 # ================================
-dual-entry-strategy:
-  enabled: true
-  capital: 20000
-
 hero-zero:
-  enabled: ${HERO_ZERO_ENABLED:true}
+  enabled: ${HERO_ZERO_ENABLED:false}
   entry-time: "14:30"
   exit-time: "15:10"
   strike-selection-start-time: "14:25"

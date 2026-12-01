@@ -24,10 +24,11 @@ public class DualEntryGateStatusService {
 
     private final Map<String, Map<String, GateResult>> statusBySymbol = new ConcurrentHashMap<>();
 
+    // Order Block + Volume Profile strategy (per explicit user request),
+    // plus the essential safety checks - in execution order.
     public static final String[] GATE_NAMES = {
-            "PRICE_BREAKOUT", "STRUCTURAL_RISK", "SKIP_RULE", "NOISE_FLOOR", "POSITION_SIZING",
-            "MARGIN_CHECK", "TREND_FILTER", "DAILY_SR_GATE", "THIRTY_MIN_SR_GATE", "FRESH_PRICE_CHECK",
-            "ORDER_BOOK_GATE", "MARKET_PROFILE_GATE", "VOLUME_PROFILE_GATE", "ORDER_FLOW_GATE"
+            "ORDER_BLOCK", "VOLUME_PROFILE", "STRUCTURAL_RISK", "POSITION_SIZING",
+            "MARGIN_CHECK", "FRESH_PRICE_CHECK"
     };
 
     public void record(String symbol, String gateName, boolean pass, String reason) {

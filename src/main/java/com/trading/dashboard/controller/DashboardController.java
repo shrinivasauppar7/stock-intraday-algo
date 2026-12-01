@@ -374,6 +374,32 @@ public class DashboardController {
     private com.trading.dualentry.repository.DualEntryTradeRepository dualEntryTradeRepo;
     @Autowired(required = false)
     private com.trading.dualentry.service.DualEntryGateStatusService dualEntryGateStatusService;
+    @Autowired(required = false)
+    private com.trading.dualentry.service.DualEntryCandleService dualEntryCandleService;
+    @Autowired(required = false)
+    private com.trading.dualentry.repository.DualEntryCapitalRepository dualEntryCapitalRepo;
+
+    /** Dual Entry capital - same GET/POST contract as Momentum's /capital endpoint. */
+    @GetMapping("/dual-entry/capital")
+    public ResponseEntity<Map<String, Object>> getDualEntryCapital() {
+        if (dualEntryCapitalRepo == null) return ResponseEntity.ok(Map.of("error", "Dual Entry not deployed"));
+        return ResponseEntity.ok(Map.of("capital", dualEntryCapitalRepo.getCapital()));
+    }
+
+    @PostMapping("/dual-entry/capital")
+    public ResponseEntity<Map<String, Object>> setDualEntryCapital(@RequestBody Map<String, Object> body) {
+        if (dualEntryCapitalRepo == null) return ResponseEntity.ok(Map.of("error", "Dual Entry not deployed"));
+        try {
+            java.math.BigDecimal c = new java.math.BigDecimal(String.valueOf(body.get("capital")));
+            if (c.compareTo(java.math.BigDecimal.ZERO) <= 0) {
+                return ResponseEntity.ok(Map.of("error", "Capital must be greater than zero"));
+            }
+            dualEntryCapitalRepo.setCapital(c);
+            return ResponseEntity.ok(Map.of("capital", c, "message", "Capital updated successfully"));
+        } catch (Exception e) {
+            return ResponseEntity.ok(Map.of("error", "Invalid capital amount"));
+        }
+    }
 
     @GetMapping("/dual-entry/status")
     public ResponseEntity<Map<String, Object>> getDualEntryStatus() {
@@ -384,7 +410,7 @@ public class DashboardController {
         }
         out.put("available", true);
         out.put("enabled", dualEntryConfig.isEnabled());
-        out.put("capital", dualEntryConfig.getCapital());
+        out.put("capital", dualEntryCapitalRepo != null ? dualEntryCapitalRepo.getCapital() : dualEntryConfig.getCapital());
         out.put("maxTradesPerDay", dualEntryConfig.getMaxTradesPerDay());
         out.put("tradesToday", dualEntryScheduler.getTradesTodayCount());
         out.put("hasActiveTrade", dualEntryScheduler.hasActiveTrade());
@@ -397,6 +423,15 @@ public class DashboardController {
             ci.put("sector", c.getSector());
             ci.put("sectorRank", c.getSectorRank());
             ci.put("direction", c.getDirection());
+            // Live order-block status per symbol (read-only: evaluateOrderBlock
+            // only reads the candle buffer, never places or changes anything).
+            if (dualEntryCandleService != null) {
+                try {
+                    ci.put("obStatus", dualEntryCandleService.evaluateOrderBlock(c).note());
+                } catch (Exception e) {
+                    ci.put("obStatus", "—");
+                }
+            }
             candidateList.add(ci);
         }
         out.put("candidates", candidateList);

@@ -159,7 +159,7 @@
     <div class="tab" onclick="switchTab('sectors',this)">Sectors</div>
     <div class="tab" onclick="switchTab('news',this)">News 📰</div>
     <div class="tab" onclick="switchTab('ai',this)" id="tab-ai">AI Engine 🤖</div>
-    <div class="tab" onclick="switchTab('swing',this); swLoadTrades();" id="tab-swing">Swing 📈</div>
+    <div class="tab" onclick="switchTab('swing',this); swLoad();" id="tab-swing">Swing 📈</div>
     <div class="tab" onclick="switchTab('herozero',this); hzLoad();" id="tab-herozero">Hero/Zero ⚡</div>
     <div class="tab" onclick="switchTab('heatmap',this); hmLoad();" id="tab-heatmap">Heatmap 🔥</div>
     <div class="tab" onclick="switchTab('momentum',this); mtLoad();" id="tab-momentum">Momentum 🚀</div>
@@ -243,14 +243,34 @@
                 <span class="il">Momentum Capital</span>
                 <span class="iv" id="cap-momentum-avail">—</span>
             </div>
-            <div style="display:flex;gap:5px">
+            <div style="display:flex;gap:5px;margin-bottom:8px">
                 <input type="number" id="cap-momentum-input" placeholder="₹"
                        style="width:90px;padding:4px 6px;background:#0d1117;border:1px solid var(--border);border-radius:5px;color:var(--text);font-size:12px">
                 <button class="btn" style="padding:4px 10px;font-size:11px" onclick="saveMomentumCapital()">Save</button>
             </div>
+            <div class="ir" style="margin-bottom:4px">
+                <span class="il">Dual Entry Capital</span>
+                <span class="iv" id="cap-dualentry-avail">—</span>
+            </div>
+            <div style="display:flex;gap:5px;margin-bottom:8px">
+                <input type="number" id="cap-dualentry-input" placeholder="₹"
+                       style="width:90px;padding:4px 6px;background:#0d1117;border:1px solid var(--border);border-radius:5px;color:var(--text);font-size:12px">
+                <button class="btn" style="padding:4px 10px;font-size:11px" onclick="saveStrategyCapital('dualentry')">Save</button>
+            </div>
+            <div class="ir" style="margin-bottom:4px">
+                <span class="il">Swing Capital</span>
+                <span class="iv" id="cap-swing-avail">—</span>
+            </div>
+            <div style="display:flex;gap:5px">
+                <input type="number" id="cap-swing-input" placeholder="₹"
+                       style="width:90px;padding:4px 6px;background:#0d1117;border:1px solid var(--border);border-radius:5px;color:var(--text);font-size:12px">
+                <button class="btn" style="padding:4px 10px;font-size:11px" onclick="saveStrategyCapital('swing')">Save</button>
+            </div>
             <div id="cap-ai-status" class="sub" style="margin-top:4px;min-height:14px"></div>
             <div id="cap-news-status" class="sub" style="min-height:14px"></div>
             <div id="cap-momentum-status" class="sub" style="min-height:14px"></div>
+            <div id="cap-dualentry-status" class="sub" style="min-height:14px"></div>
+            <div id="cap-swing-status" class="sub" style="min-height:14px"></div>
         </div>
     </div>
 </div>
@@ -300,60 +320,55 @@
     <div id="ai-decisions"></div>
 </div>
 
-<!-- MANUAL SWING TRADING TAB -->
+<!-- SWING TAB (level retest) -->
 <div id="tc-swing" class="tc">
-    <div class="g g2" style="margin-bottom:14px">
-        <div class="card">
-            <div class="ct">🔍 Place Manual Swing Buy (CNC only)</div>
-            <input type="text" id="sw-search-input" placeholder="Search symbol or company name…"
-                   style="width:100%;padding:7px;margin-bottom:6px;background:#0d1117;border:1px solid var(--border);border-radius:5px;color:var(--text);font-size:12px"
-                   oninput="swSearchInstruments(this.value)">
-            <div id="sw-search-results" style="max-height:160px;overflow-y:auto;margin-bottom:8px"></div>
-            <div id="sw-selected" style="display:none;border-top:1px solid var(--border);padding-top:8px;margin-top:4px">
-                <div class="sub" style="margin-bottom:6px">Selected: <b id="sw-sel-symbol">—</b> @ ₹<span id="sw-sel-ltp">—</span></div>
-                <input type="number" id="sw-qty" placeholder="Quantity" style="width:100%;padding:6px;margin-bottom:6px;background:#0d1117;border:1px solid var(--border);border-radius:5px;color:var(--text);font-size:12px">
-                <div style="display:flex;gap:6px;margin-bottom:6px;font-size:11px">
-                    <label style="flex:1;cursor:pointer"><input type="radio" name="sw-target-mode" value="pct" checked onchange="swToggleTargetMode()"> Target %</label>
-                    <label style="flex:1;cursor:pointer"><input type="radio" name="sw-target-mode" value="price" onchange="swToggleTargetMode()"> Target Price ₹</label>
-                </div>
-                <input type="number" id="sw-target-pct" placeholder="Target % (e.g. 8)" style="width:100%;padding:6px;margin-bottom:6px;background:#0d1117;border:1px solid var(--border);border-radius:5px;color:var(--text);font-size:12px">
-                <input type="number" id="sw-target-price" placeholder="Target Price ₹" style="width:100%;padding:6px;margin-bottom:6px;background:#0d1117;border:1px solid var(--border);border-radius:5px;color:var(--text);font-size:12px;display:none">
-                <button class="btn" style="width:100%;background:var(--green)" onclick="swPlaceBuy()">BUY (CNC)</button>
-                <div id="sw-buy-status" class="sub" style="margin-top:6px;min-height:14px"></div>
+    <!-- SWING TAB - intraday daily-level retest strategy (replaced the old
+         Manual/Auto Swing module). Read-only view of /api/swing-retest/*. -->
+    <div class="mtx-head">
+        <div>
+            <div class="mtx-title">📈 Swing · Level Retest <span class="dex-badge" id="sw-status-badge">—</span></div>
+            <div class="sub mtx-subtitle">Intraday (MIS) · stocks from Momentum's sector selection · trades retests of
+                major daily levels only (previous day high/low, previous week high/low, strong daily S/R) · up to <span id="sw-max-rt">3</span>
+                retests per level · no new entries after <span id="sw-cutoff">14:45</span> · exit by <span id="sw-exit">15:15</span></div>
+        </div>
+        <div class="mtx-updated sub" id="sw-updated"></div>
+    </div>
+
+    <div class="mtx-kpis dex-kpis">
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Watching</div><div class="mtx-kpi-val" id="sw-kpi-watch">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Live levels</div><div class="mtx-kpi-val mtx-amber" id="sw-kpi-live">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Trades today</div><div class="mtx-kpi-val" id="sw-kpi-trades">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Open now</div><div class="mtx-kpi-val mtx-blue" id="sw-kpi-open">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Capital</div><div class="mtx-kpi-val" id="sw-kpi-capital">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Realised P&amp;L</div><div class="mtx-kpi-val" id="sw-kpi-pnl">—</div></div>
+    </div>
+
+    <div class="card mtx-card" id="sw-trade-card" style="display:none">
+        <div class="ct">📈 Today's trades</div>
+        <div id="sw-trade-body" class="mtx-trades"></div>
+    </div>
+
+    <div class="card mtx-card">
+        <div class="mtx-row-between">
+            <div class="ct" style="margin:0">🎯 Level retests</div>
+            <div class="mtx-chips" id="sw-filter">
+                <button class="mtx-chip active" data-f="all">All</button>
+                <button class="mtx-chip" data-f="live">Live level</button>
+                <button class="mtx-chip" data-f="tried">Entry tried</button>
             </div>
         </div>
-        <div class="card">
-            <div class="ct">📊 Quick Summary</div>
-            <div class="ir"><span class="il">Active Trades</span><span class="iv" id="sw-active-count">—</span></div>
-            <div class="ir"><span class="il">Closed Today</span><span class="iv" id="sw-closed-today">—</span></div>
-            <div class="ir"><span class="il">Total Invested (Active)</span><span class="iv" id="sw-invested">—</span></div>
-            <div class="ir"><span class="il">Unrealized P&L</span><span class="iv" id="sw-unrealized">—</span></div>
+        <div class="sub mtx-help">
+            A level is <b>live</b> once price closes through it (old resistance becomes support, or the reverse).
+            Each time price comes back, touches it and closes away with a rejection candle, that retest can be traded —
+            up to 3 per level. A close back through the level kills it for the day. Then 7 entry checks run.
+            Tap a stock for its daily levels and every check.
         </div>
-    </div>
-
-    <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap">
-        <button class="btn sw-filter-btn active" onclick="swSetFilter('ALL', this)">All</button>
-        <button class="btn sw-filter-btn" onclick="swSetFilter('ACTIVE', this)">Active</button>
-        <button class="btn sw-filter-btn" onclick="swSetFilter('CLOSED', this)">Closed</button>
-        <button class="btn sw-filter-btn" onclick="swSetFilter('TODAY', this)">Today's Buys</button>
-        <button class="btn sw-filter-btn" onclick="swSetFilter('PROFIT', this)">Profit</button>
-        <button class="btn sw-filter-btn" onclick="swSetFilter('LOSS', this)">Loss</button>
-        <input type="text" id="sw-table-search" placeholder="Search symbol…" style="margin-left:auto;padding:5px 8px;background:#0d1117;border:1px solid var(--border);border-radius:5px;color:var(--text);font-size:12px" oninput="swRenderTrades()">
-    </div>
-
-    <table style="width:100%;font-size:12px">
-        <thead><tr style="color:var(--muted);text-align:left">
-            <th>Symbol</th><th>Company</th><th>Buy ₹</th><th>Current ₹</th><th>Target ₹</th>
-            <th>Qty</th><th>Invested</th><th>P&L</th><th>Buy Date</th>
-            <th>Status</th><th>Sell Status</th>
-        </tr></thead>
-        <tbody id="sw-trades-body"></tbody>
-    </table>
-    <div id="sw-trades-empty" class="sub" style="display:none;padding:20px;text-align:center">No trades found</div>
-
-    <div class="card" style="margin-top:16px">
-        <div class="ct">🔍 Auto Swing - Why didn't it trade today?</div>
-        <div id="sw-auto-summary" class="sub" style="padding:12px 0">Loading...</div>
+        <div class="mtx-legend sub">
+            <span><i class="dex-dot trig"></i>Retest now</span><span><i class="dex-dot zone"></i>Live level</span>
+            <span><i class="dex-dot none"></i>Waiting</span>
+        </div>
+        <div id="sw-cards" class="mtx-grid"></div>
+        <div class="sub mtx-stale" id="sw-stale"></div>
     </div>
 </div>
 
@@ -573,159 +588,232 @@
 </script>
 
 <div id="tc-momentum" class="tc">
-    <div class="card">
-        <div class="ct">🚀 Momentum Stock of the Day <span class="sub" id="mt-status"></span></div>
-        <div class="sub" style="padding:6px 0 12px">
-            Selects top 3 sectors at 9:25 AM, top 3 stocks each — monitors up to 9 stocks for a
-            valid consolidation breakout, in strict sector-priority order. One trade per day.
+    <!-- MOMENTUM TAB (redesigned): summary tiles -> open/closed trades ->
+         signal pipeline (per-symbol gate progress, blocker first) ->
+         watchlist by sector. Read-only: renders the same three endpoints
+         as before, makes no decision and triggers no computation. -->
+    <div class="mtx-head">
+        <div>
+            <div class="mtx-title">🚀 Momentum <span class="sub" id="mt-status"></span></div>
+            <div class="sub mtx-subtitle">Top 2 sectors × top 3 stocks, rescanned every 15 min ·
+                breakout or pullback · up to 2 trades a day, both can run together · exit by 15:15</div>
         </div>
+        <div class="mtx-updated sub" id="mt-gate-updated"></div>
+    </div>
+
+    <div class="mtx-kpis">
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Watching</div><div class="mtx-kpi-val" id="mt-kpi-watch">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Near a trade</div><div class="mtx-kpi-val mtx-amber" id="mt-kpi-near">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Trades today</div><div class="mtx-kpi-val" id="mt-kpi-trades">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Open now</div><div class="mtx-kpi-val mtx-blue" id="mt-kpi-open">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Realised P&amp;L</div><div class="mtx-kpi-val" id="mt-kpi-pnl">—</div></div>
+    </div>
+
+    <div class="card mtx-card" id="mt-trade-card" style="display:none">
+        <div class="ct">📈 Today's trades</div>
+        <div id="mt-trade-body" class="mtx-trades"></div>
+    </div>
+
+    <div class="card mtx-card">
+        <div class="mtx-row-between">
+            <div class="ct" style="margin:0">🧩 Signal pipeline</div>
+            <div class="mtx-chips" id="mt-filter">
+                <button class="mtx-chip active" data-f="all">All</button>
+                <button class="mtx-chip" data-f="near">Near trade</button>
+                <button class="mtx-chip" data-f="entry">Reached entry</button>
+            </div>
+        </div>
+        <div class="sub mtx-help">
+            Each stock moves left to right: <b>Breakout</b> (7 checks) or <b>Pullback</b> (4 checks) finds the setup,
+            then <b>Entry</b> (9 checks) must all pass before an order. Entry checks stay grey until a setup fires.
+            Tap a stock for every check and its reason.
+        </div>
+        <div class="mtx-legend sub">
+            <span><i class="mtx-seg pass"></i>Passed</span><span><i class="mtx-seg fail"></i>Failed</span><span><i class="mtx-seg pend"></i>Not reached</span>
+        </div>
+        <div id="mt-gate-cards" class="mtx-grid"></div>
+        <div class="sub mtx-stale" id="mt-gate-stale"></div>
+    </div>
+
+    <div class="card mtx-card">
+        <div class="ct">📋 Watchlist by sector</div>
         <div id="mt-candidates"></div>
-    </div>
-
-    <!-- GATE STATUS PANEL (additive, per explicit user request): live
-         Pass/Fail/Pending view of every validation gate, per watchlist
-         symbol. Purely a read-only display of what MomentumGateStatusService
-         already recorded - triggers no computation, makes no decision. -->
-    <div class="card" style="margin-top:16px">
-        <div class="ct">🧩 Validation Gate Status <span class="sub" id="mt-gate-updated"></span></div>
-        <div class="sub" style="padding:6px 0 12px">
-            Live per-gate result for every watchlist symbol. Scanning gates
-            (consolidation, breakout, pullback) update every ~30s for every
-            symbol. Entry gates (risk, margin, order-book, institutional
-            confirmation) only run once a signal actually fires — until
-            then they show <b>Pending</b>, which is the honest state, not
-            a placeholder pass.
-        </div>
-        <div id="mt-gate-table-wrap" style="overflow-x:auto">
-            <table id="mt-gate-table" style="width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap">
-                <thead><tr id="mt-gate-header"></tr></thead>
-                <tbody id="mt-gate-body"></tbody>
-            </table>
-        </div>
-        <div id="mt-gate-cards" style="display:none"></div>
-    </div>
-
-    <div class="card" id="mt-trade-card" style="display:none;margin-top:16px">
-        <div class="ct">📈 Today's Trade</div>
-        <div id="mt-trade-body"></div>
     </div>
 </div>
 
 <style>
-    /* Gate status panel - responsive: table on wide screens, stacked
-       cards on narrow/mobile screens. Scoped IDs, zero collision risk
-       with any existing dashboard styling. */
-    #mt-gate-table th, #mt-gate-table td {
-        padding: 6px 10px; border-bottom: 1px solid var(--border); text-align: left;
-    }
-    #mt-gate-table th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--card); }
-    .mt-gate-pill {
-        display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600;
-    }
-    .mt-gate-pass { background: rgba(63,185,80,0.15); color: #3fb950; }
-    .mt-gate-fail { background: rgba(248,81,73,0.15); color: #f85149; }
-    .mt-gate-pending { background: rgba(139,148,158,0.15); color: var(--muted); }
-    .mt-gate-symbol-card {
-        background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
-        padding: 10px 12px; margin-bottom: 10px;
-    }
-    .mt-gate-symbol-card .sym-name { font-weight: 700; margin-bottom: 6px; }
-    .mt-gate-row { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; font-size: 12px; }
-    .mt-gate-row .gname { color: var(--muted); }
-    @media (max-width: 720px) {
-        #mt-gate-table-wrap { display: none; }
-        #mt-gate-cards { display: block !important; }
+    /* Momentum tab - scoped mtx-* classes, uses the dashboard's existing
+       theme variables only, so it matches every other tab. */
+    .mtx-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+    .mtx-title{font-size:16px;font-weight:700}
+    .mtx-subtitle{margin-top:4px;line-height:1.5}
+    .mtx-updated{white-space:nowrap}
+    .mtx-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:14px}
+    .mtx-kpi{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+    .mtx-kpi-label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+    .mtx-kpi-val{font-size:20px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
+    .mtx-amber{color:var(--yellow)} .mtx-blue{color:var(--blue)} .mtx-green{color:var(--green)} .mtx-red{color:var(--red)}
+    .mtx-card{margin-bottom:14px}
+    .mtx-row-between{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+    .mtx-help{margin:8px 0 6px;line-height:1.5}
+    .mtx-legend{display:flex;gap:14px;margin-bottom:10px;font-size:11px}
+    .mtx-legend span{display:inline-flex;align-items:center;gap:5px}
+    .mtx-legend .mtx-seg{width:14px;height:6px;flex:none}
+    .mtx-chips{display:flex;gap:6px}
+    .mtx-chip{background:transparent;border:1px solid var(--border);color:var(--muted);border-radius:999px;
+        padding:5px 12px;font-size:12px;cursor:pointer;min-height:30px}
+    .mtx-chip.active{border-color:var(--blue);color:var(--blue);background:rgba(88,166,255,.08)}
+    .mtx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;align-items:start}
+    .mtx-sym{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer}
+    .mtx-sym.near{border-color:rgba(210,153,34,.6)}
+    .mtx-sym.entry{border-color:rgba(88,166,255,.7)}
+    .mtx-sym-top{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+    .mtx-sym-name{font-weight:700;font-size:14px}
+    .mtx-dir{font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px}
+    .mtx-dir.long{background:rgba(63,185,80,.15);color:var(--green)}
+    .mtx-dir.short{background:rgba(248,81,73,.15);color:var(--red)}
+    .mtx-stage{margin-left:auto;font-size:11px;font-weight:600;color:var(--muted)}
+    .mtx-stage.near{color:var(--yellow)} .mtx-stage.entry{color:var(--blue)}
+    .mtx-path{display:grid;grid-template-columns:64px 1fr 30px;align-items:center;gap:8px;margin:4px 0}
+    .mtx-path-label{font-size:11px;color:var(--muted)}
+    .mtx-path-count{font-size:11px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+    .mtx-bar{display:flex;gap:3px}
+    .mtx-seg{display:inline-block;flex:1;height:8px;border-radius:2px;background:rgba(139,148,158,.25)}
+    .mtx-seg.pass{background:var(--green)} .mtx-seg.fail{background:var(--red)} .mtx-seg.pend{background:rgba(139,148,158,.25)}
+    .mtx-block{margin-top:8px;font-size:12px;line-height:1.45;color:var(--text)}
+    .mtx-block b{color:var(--red);font-weight:600}
+    .mtx-block.ok b{color:var(--green)}
+    .mtx-detail{display:none;margin-top:10px;border-top:1px solid var(--border);padding-top:8px}
+    .mtx-sym.open .mtx-detail{display:block}
+    .mtx-detail h5{font-size:11px;color:var(--muted);margin:8px 0 4px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+    .mtx-gate{display:grid;grid-template-columns:16px 110px 1fr;gap:6px;font-size:12px;padding:3px 0;align-items:start}
+    .mtx-gate .r{color:var(--muted);overflow-wrap:anywhere}
+    .mtx-ic.pass{color:var(--green)} .mtx-ic.fail{color:var(--red)} .mtx-ic.pend{color:var(--muted)}
+    .mtx-empty{padding:18px;text-align:center}
+    .mtx-stale{margin-top:8px}
+    .mtx-trades{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;align-items:start}
+    .mtx-trade{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+    .mtx-trade.active{border-color:rgba(88,166,255,.7)}
+    .mtx-trade-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+    .mtx-trade-grid .sub{font-size:10px}
+    .mtx-pill{font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;background:rgba(139,148,158,.18);color:var(--muted)}
+    .mtx-pill.active{background:rgba(88,166,255,.15);color:var(--blue)}
+    .mtx-sector{margin-top:10px}
+    .mtx-sector-name{font-weight:600;font-size:12px;padding:4px 0;color:var(--muted)}
+    .mtx-wl{display:grid;grid-template-columns:110px 70px 1fr;gap:8px;padding:7px 0;border-top:1px solid var(--border);align-items:start;font-size:12px}
+    .mtx-wl .co{color:var(--muted);font-size:11px}
+    .mtx-wl .note{color:var(--muted);font-size:11px;line-height:1.4}
+    @media (max-width:720px){
+        .mtx-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+        .mtx-kpis .mtx-kpi:last-child{grid-column:span 2}
+        .mtx-grid,.mtx-trades{grid-template-columns:1fr}
+        .mtx-wl{grid-template-columns:96px 1fr}
+        .mtx-wl .note{grid-column:1 / -1}
+        .mtx-updated{white-space:normal}
     }
 </style>
 
 <div id="tc-dualentry" class="tc">
-    <div class="hdr"><h2>⚡ Dual Entry Strategy <span class="sub" id="de-status-badge"></span></h2></div>
-    <div class="cards">
-        <div class="card"><div class="ct">Candidates</div><div class="stat sb" id="de-candidate-count">—</div></div>
-        <div class="card"><div class="ct">Trades Today</div><div class="stat sb" id="de-trades-today">—</div></div>
-        <div class="card"><div class="ct">Capital</div><div class="stat sb" id="de-capital">—</div></div>
-        <div class="card"><div class="ct">Active Trade</div><div class="stat sb" id="de-has-active">—</div></div>
+    <!-- DUAL ENTRY TAB (redesigned, same visual system as Momentum's
+         mtx-* layout). Read-only: renders the same three
+         /api/dashboard/dual-entry/* endpoints, makes no decision. -->
+    <div class="mtx-head">
+        <div>
+            <div class="mtx-title">⚡ Dual Entry <span class="dex-badge" id="de-status-badge">—</span></div>
+            <div class="sub mtx-subtitle">Order Block + Volume Profile · same watchlist as Momentum ·
+                one trade at a time, up to <span id="de-max-trades">2</span> a day · exit by 15:15</div>
+        </div>
+        <div class="mtx-updated sub" id="de-gate-updated"></div>
     </div>
 
-    <div class="card" style="margin-top:16px">
-        <div class="ct">📋 Watchlist (same selection as Momentum)</div>
-        <div style="overflow-x:auto">
-            <table style="width:100%;border-collapse:collapse;font-size:13px">
-                <thead><tr style="color:var(--muted);text-align:left">
-                    <th style="padding:6px">Symbol</th><th style="padding:6px">Sector</th>
-                    <th style="padding:6px">Direction</th></tr></thead>
-                <tbody id="de-candidates-body"></tbody>
-            </table>
-        </div>
+    <div class="mtx-kpis dex-kpis">
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Watching</div><div class="mtx-kpi-val" id="de-candidate-count">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Zones live</div><div class="mtx-kpi-val mtx-amber" id="de-kpi-zones">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Trades today</div><div class="mtx-kpi-val" id="de-trades-today">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Open now</div><div class="mtx-kpi-val mtx-blue" id="de-has-active">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Capital</div><div class="mtx-kpi-val" id="de-capital">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Realised P&amp;L</div><div class="mtx-kpi-val" id="de-kpi-pnl">—</div></div>
     </div>
 
-    <div class="card" id="de-trade-card" style="display:none;margin-top:16px">
-        <div class="ct">📈 Today's Trade(s)</div>
-        <div id="de-trade-body"></div>
+    <div class="card mtx-card" id="de-trade-card" style="display:none">
+        <div class="ct">📈 Today's trades</div>
+        <div id="de-trade-body" class="mtx-trades"></div>
     </div>
 
-    <div class="card" style="margin-top:16px">
-        <div class="ct">🧩 Validation Gate Status <span class="sub" id="de-gate-updated"></span></div>
-        <div class="sub" style="padding:6px 0 12px">
-            Live per-gate result for each watchlist symbol's most recent entry attempt.
-            15 gates: Price Breakout, Structural Risk, Skip Rule, Noise Floor, Sizing,
-            Margin, Trend Filter, Daily S/R, 30-Min S/R, Fresh Price, Order Book,
-            Market Profile, Volume Profile, Order Flow.
+    <div class="card mtx-card">
+        <div class="mtx-row-between">
+            <div class="ct" style="margin:0">🧱 Order blocks</div>
+            <div class="mtx-chips" id="de-filter">
+                <button class="mtx-chip active" data-f="all">All</button>
+                <button class="mtx-chip" data-f="live">Zone live</button>
+                <button class="mtx-chip" data-f="tried">Entry tried</button>
+            </div>
         </div>
-        <div id="de-gate-table-wrap" style="overflow-x:auto">
-            <table id="de-gate-table" style="width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap">
-                <thead><tr id="de-gate-header"></tr></thead>
-                <tbody id="de-gate-body"></tbody>
-            </table>
+        <div class="sub mtx-help">
+            For each stock: find the last opposite candle before a strong 2-candle move that breaks structure
+            (the <b>zone</b>) → wait for price to come back → enter on a rejection candle. The zone must hold
+            today's POC or value-area edge, and the target must be at least 2R. Then 6 entry checks run.
+            Tap a stock for every check and its reason.
         </div>
-        <div id="de-gate-cards" style="display:none"></div>
+        <div class="mtx-legend sub">
+            <span><i class="dex-dot trig"></i>Triggered</span><span><i class="dex-dot zone"></i>Zone waiting</span>
+            <span><i class="dex-dot dead"></i>Broken</span><span><i class="dex-dot none"></i>No setup</span>
+        </div>
+        <div id="de-gate-cards" class="mtx-grid"></div>
+        <div class="sub mtx-stale" id="de-gate-stale"></div>
     </div>
 </div>
 
 <style>
-    /* Dual Entry gate panel - reuses the SAME visual language as
-       Momentum's gate panel (mt-gate-*) but fully scoped IDs/classes
-       (de-gate-*) - zero collision, zero shared state. */
-    #de-gate-table th, #de-gate-table td {
-        padding: 6px 10px; border-bottom: 1px solid var(--border); text-align: left;
-    }
-    #de-gate-table th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--card); }
-    .de-gate-pill { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; }
-    .de-gate-pass { background: rgba(63,185,80,0.15); color: #3fb950; }
-    .de-gate-fail { background: rgba(248,81,73,0.15); color: #f85149; }
-    .de-gate-pending { background: rgba(139,148,158,0.15); color: var(--muted); }
-    .de-gate-symbol-card {
-        background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
-        padding: 10px 12px; margin-bottom: 10px;
-    }
-    .de-gate-symbol-card .sym-name { font-weight: 700; margin-bottom: 6px; }
-    .de-gate-row { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; font-size: 12px; }
-    .de-gate-row .gname { color: var(--muted); }
-    @media (max-width: 720px) {
-        #de-gate-table-wrap { display: none; }
-        #de-gate-cards { display: block !important; }
+    /* Dual Entry additions on top of the shared mtx-* layout. */
+    .dex-kpis{grid-template-columns:repeat(6,minmax(0,1fr))}
+    .dex-badge{font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;vertical-align:middle;
+        background:rgba(139,148,158,.18);color:var(--muted)}
+    .dex-badge.live{background:rgba(63,185,80,.15);color:var(--green)}
+    .dex-badge.off{background:rgba(248,81,73,.15);color:var(--red)}
+    .dex-dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none}
+    .dex-dot.trig{background:var(--blue)} .dex-dot.zone{background:var(--yellow)}
+    .dex-dot.dead{background:var(--red)} .dex-dot.none{background:rgba(139,148,158,.45)}
+    .dex-state{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--muted)}
+    .dex-state.trig{color:var(--blue)} .dex-state.zone{color:var(--yellow)} .dex-state.dead{color:var(--red)}
+    .dex-note{font-size:12px;line-height:1.45;color:var(--text)}
+    .dex-zone{display:flex;gap:14px;margin-top:6px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+    .dex-zone b{color:var(--text);font-weight:600}
+    .dex-sector{font-size:11px;color:var(--muted)}
+    @media (max-width:720px){
+        .dex-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+        .dex-kpis .mtx-kpi:last-child{grid-column:auto}
     }
 </style>
 <script>
     // ============================================================
-    // DUAL ENTRY STRATEGY - completely independent tab. Own API
-    // namespace (/api/dashboard/dual-entry/*), own JS functions
-    // (de* prefix), zero shared state with Momentum's mt* functions.
+    // DUAL ENTRY TAB (redesigned UI). Own de*/DE_* names, zero shared
+    // state with Momentum's mt* code - only the CSS classes are shared.
     // ============================================================
     const DE_GATE_LABELS = {
-        PRICE_BREAKOUT: 'Price Breakout', STRUCTURAL_RISK: 'Struct Risk', SKIP_RULE: 'Skip Rule',
-        NOISE_FLOOR: 'Noise Floor', POSITION_SIZING: 'Sizing', MARGIN_CHECK: 'Margin',
-        TREND_FILTER: 'Trend', DAILY_SR_GATE: 'Daily S/R', THIRTY_MIN_SR_GATE: '30m S/R',
-        FRESH_PRICE_CHECK: 'Fresh Price', ORDER_BOOK_GATE: 'Order Book',
-        MARKET_PROFILE_GATE: 'Mkt Profile', VOLUME_PROFILE_GATE: 'Vol Profile', ORDER_FLOW_GATE: 'Order Flow'
+        ORDER_BLOCK: 'Order block', VOLUME_PROFILE: 'Volume profile', STRUCTURAL_RISK: 'Structural risk',
+        POSITION_SIZING: 'Position size', MARGIN_CHECK: 'Margin', FRESH_PRICE_CHECK: 'Fresh price'
     };
+    let deFilter = 'all';
+    const deOpen = new Set();
+    const deEsc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    const deNum = v => (v === '' || v === null || v === undefined) ? null : Number(v);
+    const deRs = v => v === null || isNaN(v) ? '—' : '₹' + Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+    const deDateIst = d => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const deGState = g => !g ? 'pend' : g.state === 'PASS' ? 'pass' : g.state === 'FAIL' ? 'fail' : 'pend';
 
-    function deGatePill(gate) {
-        if (!gate) return `<span class="de-gate-pill de-gate-pending">—</span>`;
-        const cls = gate.state === 'PASS' ? 'de-gate-pass' : gate.state === 'FAIL' ? 'de-gate-fail' : 'de-gate-pending';
-        const label = gate.state === 'PASS' ? '✓' : gate.state === 'FAIL' ? '✗' : '…';
-        return `<span class="de-gate-pill ${cls}" title="${(gate.reason || '').replace(/"/g, '&quot;')}">${label}</span>`;
+    // Order-block note (from DualEntryCandleService) -> display state.
+    function deObState(note) {
+        const n = (note || '').toLowerCase();
+        if (n.includes('retested, rejection')) return { cls: 'trig', label: 'Triggered', rank: 4 };
+        if (n.includes('in zone but no rejection')) return { cls: 'zone', label: 'In zone', rank: 3 };
+        if (n.includes('waiting for price to return')) return { cls: 'zone', label: 'Zone waiting', rank: 2 };
+        if (n.includes('already traded') || n.includes('attempted')) return { cls: 'none', label: 'Zone used', rank: 1 };
+        if (n.includes('broken') || n.includes('traded through')) return { cls: 'dead', label: 'Broken', rank: 0 };
+        if (n.startsWith('only ')) return { cls: 'none', label: 'Collecting candles', rank: 0 };
+        return { cls: 'none', label: 'No setup', rank: 0 };
     }
+    const deZone = note => { const m = (note || '').match(/(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)/); return m ? [m[1], m[2]] : null; };
 
     async function deLoad() {
         try {
@@ -738,83 +826,178 @@
             const trades = await tradesRes.json();
             const gateData = await gateRes.json();
 
+            const badge = q('de-status-badge');
             if (!status.available) {
-                q('de-status-badge').textContent = '— strategy not deployed';
+                badge.textContent = 'NOT DEPLOYED'; badge.className = 'dex-badge off';
+                q('de-gate-cards').innerHTML = '<div class="sub mtx-empty" style="grid-column:1/-1">Dual Entry is not running on this server.</div>';
                 return;
             }
-            q('de-status-badge').textContent = status.enabled ? '— LIVE' : '— disabled';
-            q('de-candidate-count').textContent = status.candidateCount ?? '—';
-            q('de-trades-today').textContent = `${status.tradesToday ?? 0}/${status.maxTradesPerDay ?? '—'}`;
-            q('de-capital').textContent = status.capital ? `₹${status.capital}` : '—';
-            q('de-has-active').textContent = status.hasActiveTrade ? 'Yes' : 'No';
+            badge.textContent = status.enabled ? 'LIVE' : 'DISABLED';
+            badge.className = 'dex-badge ' + (status.enabled ? 'live' : 'off');
+            const maxT = status.maxTradesPerDay ?? 2;
+            q('de-max-trades').textContent = maxT;
+            q('de-candidate-count').textContent = status.candidateCount ?? 0;
+            q('de-trades-today').textContent = `${status.tradesToday ?? 0} / ${maxT}`;
+            q('de-capital').textContent = status.capital ? deRs(status.capital) : '—';
+            q('de-has-active').textContent = status.hasActiveTrade ? '1' : '0';
 
-            q('de-candidates-body').innerHTML = (status.candidates || []).map(c => `
-                <tr><td style="padding:6px;font-weight:600">${c.symbol}</td>
-                    <td style="padding:6px">${c.sector} (#${c.sectorRank})</td>
-                    <td style="padding:6px;color:${c.direction === 'LONG' ? 'var(--green)' : 'var(--red)'}">${c.direction}</td></tr>
-            `).join('') || '<tr><td colspan="3" class="sub" style="padding:6px">No candidates yet today.</td></tr>';
-
-            const tCard = q('de-trade-card');
-            const tradeList = (trades.trades || []);
-            if (tradeList.length === 0) {
-                tCard.style.display = 'none';
-            } else {
-                tCard.style.display = 'block';
-                q('de-trade-body').innerHTML = tradeList.map(t => `
-                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;padding:8px 0;border-bottom:1px solid var(--border)">
-                        <div><div class="sub">Symbol</div><div style="font-weight:600">${t.symbol}</div></div>
-                        <div><div class="sub">Mode</div><div>${t.entryMode}</div></div>
-                        <div><div class="sub">Direction</div><div style="color:${t.direction === 'LONG' ? 'var(--green)' : 'var(--red)'};font-weight:600">${t.direction}</div></div>
-                        <div><div class="sub">Entry</div><div>₹${t.entryPrice ?? '—'}</div></div>
-                        <div><div class="sub">Stop-Loss</div><div>₹${t.stopLoss ?? '—'}</div></div>
-                        <div><div class="sub">Target</div><div>₹${t.target ?? '—'}</div></div>
-                        <div><div class="sub">Quantity</div><div>${t.quantity ?? '—'}</div></div>
-                        <div><div class="sub">Status</div><div>${t.status ?? '—'}</div></div>
-                        ${t.status === 'CLOSED' ? `<div><div class="sub">Exit</div><div>₹${t.exitPrice} (${t.exitReason})</div></div>` : ''}
-                    </div>
-                `).join('');
-            }
-
-            if (!gateData.available) {
-                q('de-gate-updated').textContent = '— gate service not available';
-                return;
-            }
-            const symbols = Object.keys(gateData.symbols || {});
-            const allGates = gateData.gateNames || [];
-            q('de-gate-updated').textContent = symbols.length ? `— live, ${symbols.length} symbol(s)` : '— no attempts yet today';
-
-            if (symbols.length === 0) {
-                q('de-gate-header').innerHTML = '';
-                q('de-gate-body').innerHTML = '';
-                q('de-gate-cards').innerHTML = '<div class="sub">No entry attempts yet today.</div>';
-            } else {
-                q('de-gate-header').innerHTML = '<th>Symbol</th>' + allGates.map(g => `<th>${DE_GATE_LABELS[g] || g}</th>`).join('');
-                q('de-gate-body').innerHTML = symbols.map(sym => {
-                    const gates = gateData.symbols[sym] || {};
-                    return `<tr><td style="font-weight:600">${sym}</td>` +
-                        allGates.map(g => `<td>${deGatePill(gates[g])}</td>`).join('') + '</tr>';
-                }).join('');
-                q('de-gate-cards').innerHTML = symbols.map(sym => {
-                    const gates = gateData.symbols[sym] || {};
-                    return `<div class="de-gate-symbol-card"><div class="sym-name">${sym}</div>` +
-                        allGates.map(g => `<div class="de-gate-row"><span class="gname">${DE_GATE_LABELS[g] || g}</span>${deGatePill(gates[g])}</div>`).join('') +
-                        `</div>`;
-                }).join('');
-            }
+            deRenderTrades(trades.trades || []);
+            deRenderBlocks(status.candidates || [], gateData);
+            q('de-gate-updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-IN',
+                { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit' });
         } catch (e) {
-            q('de-status-badge').textContent = '— load failed: ' + e.message;
+            q('de-gate-updated').textContent = 'Load failed: ' + e.message;
         }
     }
+
+    function deRenderTrades(list) {
+        let pnl = 0, closed = false;
+        list.forEach(t => {
+            const ex = deNum(t.exitPrice), en = deNum(t.entryPrice);
+            if (t.status === 'CLOSED' && ex !== null && en !== null) { closed = true; pnl += (ex - en) * t.quantity * (t.direction === 'LONG' ? 1 : -1); }
+        });
+        const p = q('de-kpi-pnl');
+        p.textContent = closed ? (pnl >= 0 ? '+' : '−') + deRs(Math.abs(pnl)) : '—';
+        p.className = 'mtx-kpi-val ' + (!closed ? '' : pnl >= 0 ? 'mtx-green' : 'mtx-red');
+
+        const card = q('de-trade-card');
+        if (list.length === 0) { card.style.display = 'none'; return; }
+        card.style.display = 'block';
+        q('de-trade-body').innerHTML = list.map(t => {
+            const act = t.status === 'ACTIVE';
+            const ex = deNum(t.exitPrice), en = deNum(t.entryPrice);
+            const tp = !act && ex !== null && en !== null ? (ex - en) * t.quantity * (t.direction === 'LONG' ? 1 : -1) : null;
+            return `<div class="mtx-trade ${act ? 'active' : ''}">
+                <div class="mtx-sym-top" style="margin:0">
+                    <span class="mtx-sym-name">${deEsc(t.symbol)}</span>
+                    <span class="mtx-dir ${t.direction === 'LONG' ? 'long' : 'short'}">${deEsc(t.direction)}</span>
+                    <span class="mtx-pill ${act ? 'active' : ''}" style="margin-left:auto">${act ? 'OPEN' : 'CLOSED'}</span>
+                </div>
+                <div class="sub" style="margin-top:4px">${deEsc(t.sector)} (#${deEsc(t.sectorRank)}) · ${deEsc(t.entryMode)}</div>
+                <div class="mtx-trade-grid">
+                    <div><div class="sub">Entry</div>${deRs(en)}</div>
+                    <div><div class="sub">${t.trailingActive ? 'Trail stop 🔒' : 'Stop-loss'}</div>${deRs(deNum(t.trailingActive ? t.currentTrailStop : t.stopLoss))}</div>
+                    <div><div class="sub">Target</div>${deRs(deNum(t.target))}</div>
+                    <div><div class="sub">Qty</div>${deEsc(t.quantity)}</div>
+                    ${act ? '' : `<div><div class="sub">Exit</div>${deRs(ex)}</div>
+                    <div><div class="sub">P&amp;L</div><span class="${tp >= 0 ? 'mtx-green' : 'mtx-red'}">${tp === null ? '—' : (tp >= 0 ? '+' : '−') + deRs(Math.abs(tp))}</span></div>`}
+                </div>
+                ${act ? '' : `<div class="sub" style="margin-top:6px">${deEsc(t.exitReason)}</div>`}
+            </div>`;
+        }).join('');
+    }
+
+    function deRenderBlocks(candidates, gateData) {
+        const gateNames = gateData.gateNames || Object.keys(DE_GATE_LABELS);
+        const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+        let stale = 0;
+        const gatesBy = {};
+        Object.entries(gateData.symbols || {}).forEach(([sym, gates]) => {
+            const stamps = Object.values(gates).map(g => g.updatedAt).filter(Boolean).sort();
+            if (stamps.length && deDateIst(stamps[stamps.length - 1]) === today) gatesBy[sym] = gates; else stale++;
+        });
+
+        // Watchlist stocks, plus any stock that tried an entry today but has since left the list.
+        const rows = candidates.map(c => ({ sym: c.symbol, dir: c.direction, sector: c.sector, rank: c.sectorRank, note: c.obStatus }));
+        Object.keys(gatesBy).forEach(s => { if (!rows.some(r => r.sym === s)) rows.push({ sym: s, note: '', left: true }); });
+        rows.forEach(r => {
+            r.ob = deObState(r.note);
+            r.gates = gatesBy[r.sym];
+            r.tried = !!r.gates && gateNames.some(n => deGState(r.gates[n]) !== 'pend');
+            r.passed = r.gates ? gateNames.filter(n => deGState(r.gates[n]) === 'pass').length : 0;
+            r.firstFail = r.gates ? gateNames.find(n => deGState(r.gates[n]) === 'fail') : null;
+        });
+        rows.sort((a, b) => (b.tried - a.tried) || (b.ob.rank - a.ob.rank) || a.sym.localeCompare(b.sym));
+
+        q('de-kpi-zones').textContent = rows.filter(r => r.ob.rank >= 2).length;
+        q('de-gate-stale').textContent = stale ? `${stale} stock(s) with only yesterday's results hidden.` : '';
+
+        const shown = rows.filter(r => deFilter === 'all' || (deFilter === 'live' && r.ob.rank >= 2) || (deFilter === 'tried' && r.tried));
+        if (shown.length === 0) {
+            q('de-gate-cards').innerHTML = `<div class="sub mtx-empty" style="grid-column:1/-1">${rows.length === 0
+                ? 'No stocks yet. Selection runs at 9:25 AM, then every 15 minutes.'
+                : 'No stocks match this filter right now.'}</div>`;
+            return;
+        }
+        q('de-gate-cards').innerHTML = shown.map(r => {
+            const zone = deZone(r.note);
+            let verdict = '';
+            if (r.tried) {
+                verdict = r.firstFail
+                    ? `<div class="mtx-block"><b>Stopped at ${deEsc(DE_GATE_LABELS[r.firstFail] || r.firstFail)}</b> — ${deEsc(r.gates[r.firstFail].reason)}</div>`
+                    : r.passed === gateNames.length
+                        ? `<div class="mtx-block ok"><b>All 6 checks passed</b> — order sent, see Today's trades</div>`
+                        : `<div class="mtx-block">Entry checks in progress</div>`;
+            }
+            return `<div class="mtx-sym ${r.tried ? 'entry' : r.ob.rank >= 2 ? 'near' : ''} ${deOpen.has(r.sym) ? 'open' : ''}" data-sym="${deEsc(r.sym)}">
+                <div class="mtx-sym-top">
+                    <span class="mtx-sym-name">${deEsc(r.sym)}</span>
+                    ${r.dir ? `<span class="mtx-dir ${r.dir === 'LONG' ? 'long' : 'short'}">${deEsc(r.dir)}</span>` : ''}
+                    ${r.left
+                        ? `<span class="dex-state ${r.passed === gateNames.length ? 'trig' : 'dead'}"><i class="dex-dot ${r.passed === gateNames.length ? 'trig' : 'dead'}"></i>${r.passed === gateNames.length ? 'Traded' : 'Entry rejected'}</span>`
+                        : `<span class="dex-state ${r.ob.cls}"><i class="dex-dot ${r.ob.cls}"></i>${r.ob.label}</span>`}
+                </div>
+                ${r.sector ? `<div class="dex-sector">${deEsc(r.sector)} (#${deEsc(r.rank)})</div>` : ''}
+                <div class="dex-note" style="margin-top:6px">${deEsc(r.note || (r.left ? 'Tried an entry earlier today' : 'Waiting for first evaluation'))}</div>
+                ${zone ? `<div class="dex-zone"><span>Zone low <b>${zone[0]}</b></span><span>Zone high <b>${zone[1]}</b></span></div>` : ''}
+                ${r.gates ? `<div class="mtx-path" style="margin-top:8px"><span class="mtx-path-label">Entry</span>
+                    <span class="mtx-bar">${gateNames.map(n => `<i class="mtx-seg ${deGState(r.gates[n])}" title="${deEsc((DE_GATE_LABELS[n] || n) + ': ' + (r.gates[n]?.reason || 'not reached'))}"></i>`).join('')}</span>
+                    <span class="mtx-path-count">${r.passed}/${gateNames.length}</span></div>` : ''}
+                ${verdict}
+                <div class="mtx-detail">
+                    <h5>Entry checks</h5>
+                    ${r.gates ? gateNames.map(n => { const s = deGState(r.gates[n]); return `<div class="mtx-gate"><span class="mtx-ic ${s}">${s === 'pass' ? '✓' : s === 'fail' ? '✗' : '·'}</span>
+                        <span>${deEsc(DE_GATE_LABELS[n] || n)}</span><span class="r">${deEsc(r.gates[n]?.reason || 'Not reached yet')}</span></div>`; }).join('')
+                        : '<div class="sub">No entry tried yet. Checks run only when the order block triggers.</div>'}
+                </div>
+            </div>`;
+        }).join('');
+    }
+
+    document.addEventListener('click', e => {
+        const chip = e.target.closest('#de-filter .mtx-chip');
+        if (chip) {
+            deFilter = chip.dataset.f;
+            document.querySelectorAll('#de-filter .mtx-chip').forEach(c => c.classList.toggle('active', c === chip));
+            deLoad();
+            return;
+        }
+        const card = e.target.closest('#de-gate-cards .mtx-sym');
+        if (card) {
+            const s = card.dataset.sym;
+            deOpen.has(s) ? deOpen.delete(s) : deOpen.add(s);
+            card.classList.toggle('open');
+        }
+    });
 
     setInterval(() => { const el = q('tc-dualentry'); if (el && el.classList.contains('active')) deLoad(); }, 30000);
 </script>
 <script>
     // ============================================================
-    // MOMENTUM STOCK OF THE DAY - completely independent module.
-    // Own API namespace (/api/momentum-stock-of-day), own JS
-    // functions (mt* prefix), zero shared state with any other tab.
+    // MOMENTUM TAB (redesigned UI). Same three read-only endpoints as
+    // before; own mt*/MT_* names, zero shared state with other tabs.
     // ============================================================
     const MOMENTUM_API = '/api/momentum-stock-of-day';
+    const MT_MAX_TRADES = 2; // matches momentum-stock-of-day.max-trades-per-day default
+    const MT_LABELS = {
+        CONSOLIDATION_FOUND: 'Consolidation', POSITIONING: 'Positioning', PRIOR_MOVE: 'Prior move',
+        PRICE_CROSSED_LEVEL: 'Price crossed', CONVICTION_RANGE: 'Range expansion', CONVICTION_VOLUME: 'Volume',
+        CONVICTION_CLOSE_STRENGTH: 'Close strength', PULLBACK_CONFLUENCE: 'Confluence',
+        PULLBACK_TOUCH_NOT_BROKEN: 'Touch, not broken', PULLBACK_REJECTION_CANDLE: 'Rejection candle',
+        PULLBACK_VOLUME_CHARACTER: 'Volume character', STRUCTURAL_RISK: 'Structural risk',
+        SKIP_RULE_TIER_CEILING: 'Tier ceiling', NOISE_FLOOR: 'Noise floor', POSITION_SIZING: 'Position size',
+        MARGIN_CHECK: 'Margin', TREND_FILTER: 'Trend', DAILY_SR_GATE: 'Daily S/R',
+        THIRTY_MIN_SR_GATE: '30-min S/R', FRESH_PRICE_CHECK: 'Fresh price'
+    };
+    let mtCandidates = [];
+    let mtFilter = 'all';
+    const mtOpen = new Set();
+
+    const mtEsc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    const mtTodayIst = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const mtDateIst = iso => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const mtNum = v => (v === '' || v === null || v === undefined) ? null : Number(v);
+    const mtRs = v => v === null || isNaN(v) ? '—' : '₹' + Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
     async function mtLoad() {
         try {
@@ -824,154 +1007,212 @@
             ]);
             const candData = await candRes.json();
             const trades = await tradeRes.json();
-
+            mtCandidates = candData.candidates || [];
             q('mt-status').textContent = candData.count > 0
-                ? `— ${candData.count} candidates tracked today`
-                : '— no candidates selected yet (runs at 9:25 AM)';
-
-            renderCandidates(candData.candidates || []);
-            renderTrade(trades);
+                ? `· ${candData.count} stocks on watch`
+                : '· selection runs at 9:25 AM';
+            q('mt-kpi-watch').textContent = candData.count ?? 0;
+            renderCandidates(mtCandidates);
+            renderTrade(Array.isArray(trades) ? trades : []);
         } catch (e) { console.error('[MOMENTUM] load failed', e); }
     }
 
     function renderCandidates(candidates) {
         const container = q('mt-candidates');
         if (candidates.length === 0) {
-            container.innerHTML = '<div class="sub" style="padding:12px;text-align:center">No candidates yet — selection runs at 9:25 AM daily</div>';
+            container.innerHTML = '<div class="sub mtx-empty">No stocks yet. Selection runs at 9:25 AM, then every 15 minutes.</div>';
             return;
         }
-        // Group by sectorRank, preserving strict priority order
         const bySector = {};
         candidates.forEach(c => {
             const key = `${c.sectorRank}|${c.sector}`;
-            if (!bySector[key]) bySector[key] = [];
-            bySector[key].push(c);
+            (bySector[key] = bySector[key] || []).push(c);
         });
-        container.innerHTML = Object.keys(bySector).sort().map(key => {
-            const [rank, sector] = key.split('|');
-            const rows = bySector[key].map(c => {
-                const dirColor = c.direction === 'LONG' ? 'var(--green)' : 'var(--red)';
-                const statusBadge = c.validConsolidation
-                    ? '<span style="color:var(--green)">⚡ Valid consolidation</span>'
-                    : '<span class="sub">⏳ Watching</span>';
-                return `<tr style="border-bottom:1px solid var(--border)">
-                    <td style="padding:6px;font-weight:600">${c.symbol}</td>
-                    <td style="padding:6px" class="sub">${c.companyName}</td>
-                    <td style="padding:6px;color:${dirColor};font-weight:600">${c.direction}</td>
-                    <td style="padding:6px">${statusBadge}</td>
-                    <td style="padding:6px" class="sub" style="font-size:11px">${c.lastEvaluationNote || ''}</td>
-                </tr>`;
+        container.innerHTML = Object.keys(bySector)
+            .sort((a, b) => Number(a.split('|')[0]) - Number(b.split('|')[0]) || a.localeCompare(b))
+            .map(key => {
+                const [rank, sector] = key.split('|');
+                return `<div class="mtx-sector">
+                    <div class="mtx-sector-name">#${mtEsc(rank)} · ${mtEsc(sector)}</div>
+                    ${bySector[key].map(c => `<div class="mtx-wl">
+                        <div><div style="font-weight:600">${mtEsc(c.symbol)}</div><div class="co">${mtEsc(c.companyName)}</div></div>
+                        <div><span class="mtx-dir ${c.direction === 'LONG' ? 'long' : 'short'}">${mtEsc(c.direction)}</span>
+                            ${c.validConsolidation ? '<div style="color:var(--green);font-size:11px;margin-top:4px">⚡ Setup forming</div>' : ''}</div>
+                        <div class="note">${mtEsc(c.lastEvaluationNote || 'Waiting for first evaluation')}</div>
+                    </div>`).join('')}
+                </div>`;
             }).join('');
-            return `<div style="margin-top:12px">
-                <div style="font-weight:600;padding:6px 0">Sector #${rank}: ${sector}</div>
-                <table style="width:100%;border-collapse:collapse">
-                    <thead><tr style="text-align:left;border-bottom:1px solid var(--border)">
-                        <th style="padding:6px">Symbol</th><th style="padding:6px">Company</th>
-                        <th style="padding:6px">Direction</th><th style="padding:6px">Status</th>
-                        <th style="padding:6px">Note</th>
-                    </tr></thead>
-                    <tbody>${rows}</tbody>
-                </table>
-            </div>`;
-        }).join('');
     }
 
     function renderTrade(trades) {
         const card = q('mt-trade-card');
-        if (!trades || trades.length === 0) {
-            card.style.display = 'none';
-            return;
-        }
+        const open = trades.filter(t => t.status === 'ACTIVE').length;
+        let pnl = 0, hasClosed = false;
+        trades.forEach(t => {
+            const ex = mtNum(t.exitPrice), en = mtNum(t.entryPrice);
+            if (t.status === 'CLOSED' && ex !== null && en !== null) {
+                hasClosed = true;
+                pnl += (ex - en) * t.quantity * (t.direction === 'LONG' ? 1 : -1);
+            }
+        });
+        q('mt-kpi-trades').textContent = `${trades.length} / ${MT_MAX_TRADES}`;
+        q('mt-kpi-open').textContent = open;
+        const pnlEl = q('mt-kpi-pnl');
+        pnlEl.textContent = hasClosed ? (pnl >= 0 ? '+' : '−') + mtRs(Math.abs(pnl)).slice(0) : '—';
+        pnlEl.className = 'mtx-kpi-val ' + (!hasClosed ? '' : pnl >= 0 ? 'mtx-green' : 'mtx-red');
+
+        if (trades.length === 0) { card.style.display = 'none'; return; }
         card.style.display = 'block';
-        const t = trades[0];
-        const dirColor = t.direction === 'LONG' ? 'var(--green)' : 'var(--red)';
-        q('mt-trade-body').innerHTML = `
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px">
-                <div><div class="sub">Symbol</div><div style="font-weight:600">${t.symbol}</div></div>
-                <div><div class="sub">Sector</div><div>${t.sector} (#${t.sectorRank})</div></div>
-                <div><div class="sub">Direction</div><div style="color:${dirColor};font-weight:600">${t.direction}</div></div>
-                <div><div class="sub">Entry</div><div>₹${t.entryPrice}</div></div>
-                <div><div class="sub">Stop-Loss</div><div>₹${t.stopLoss}</div></div>
-                <div><div class="sub">Target (1:1.5)</div><div>₹${t.target}</div></div>
-                <div><div class="sub">Quantity</div><div>${t.quantity}</div></div>
-                <div><div class="sub">Status</div><div>${t.status}</div></div>
-                ${t.trailingActive ? `<div><div class="sub">Trailing Stop</div><div style="color:var(--green)">₹${t.currentTrailStop} 🔒</div></div>` : ''}
-                ${t.status === 'CLOSED' ? `<div><div class="sub">Exit</div><div>₹${t.exitPrice} (${t.exitReason})</div></div>` : ''}
+        q('mt-trade-body').innerHTML = trades.map(t => {
+            const isActive = t.status === 'ACTIVE';
+            const ex = mtNum(t.exitPrice), en = mtNum(t.entryPrice);
+            const tp = !isActive && ex !== null && en !== null
+                ? (ex - en) * t.quantity * (t.direction === 'LONG' ? 1 : -1) : null;
+            return `<div class="mtx-trade ${isActive ? 'active' : ''}">
+                <div class="mtx-sym-top" style="margin:0">
+                    <span class="mtx-sym-name">${mtEsc(t.symbol)}</span>
+                    <span class="mtx-dir ${t.direction === 'LONG' ? 'long' : 'short'}">${mtEsc(t.direction)}</span>
+                    <span class="mtx-pill ${isActive ? 'active' : ''}" style="margin-left:auto">${isActive ? 'OPEN' : 'CLOSED'}</span>
+                </div>
+                <div class="sub" style="margin-top:4px">${mtEsc(t.sector)} (#${mtEsc(t.sectorRank)})</div>
+                <div class="mtx-trade-grid">
+                    <div><div class="sub">Entry</div>${mtRs(en)}</div>
+                    <div><div class="sub">${t.trailingActive ? 'Trail stop 🔒' : 'Stop-loss'}</div>${mtRs(mtNum(t.trailingActive ? t.currentTrailStop : t.stopLoss))}</div>
+                    <div><div class="sub">Target</div>${mtRs(mtNum(t.target))}</div>
+                    <div><div class="sub">Qty</div>${mtEsc(t.quantity)}</div>
+                    ${isActive ? '' : `<div><div class="sub">Exit</div>${mtRs(ex)}</div>
+                    <div><div class="sub">P&amp;L</div><span class="${tp >= 0 ? 'mtx-green' : 'mtx-red'}">${tp === null ? '—' : (tp >= 0 ? '+' : '−') + mtRs(Math.abs(tp))}</span></div>`}
+                </div>
+                ${isActive ? '' : `<div class="sub" style="margin-top:6px">${mtEsc(t.exitReason)}</div>`}
             </div>`;
+        }).join('');
     }
 
-    // ============================================================
-    // GATE STATUS PANEL (additive, per explicit user request). Own
-    // namespace (mtGate*), zero shared state with anything above.
-    // Purely reads the new read-only endpoint - never triggers any
-    // computation or decision.
-    // ============================================================
-    const GATE_LABELS = {
-        CONSOLIDATION_FOUND: 'Consolidation', POSITIONING: 'Positioning', PRIOR_MOVE: 'Prior Move',
-        PRICE_CROSSED_LEVEL: 'Price Crossed', CONVICTION_RANGE: 'Range', CONVICTION_VOLUME: 'Volume',
-        CONVICTION_CLOSE_STRENGTH: 'Close Strength', PULLBACK_CONFLUENCE: 'PB Confluence',
-        PULLBACK_TOUCH_NOT_BROKEN: 'PB Touch', PULLBACK_REJECTION_CANDLE: 'PB Rejection',
-        PULLBACK_VOLUME_CHARACTER: 'PB Volume', STRUCTURAL_RISK: 'Struct Risk',
-        SKIP_RULE_TIER_CEILING: 'Tier Ceiling', NOISE_FLOOR: 'Noise Floor', POSITION_SIZING: 'Sizing',
-        MARGIN_CHECK: 'Margin', TREND_FILTER: 'Trend', DAILY_SR_GATE: 'Daily S/R',
-        THIRTY_MIN_SR_GATE: '30m S/R', FRESH_PRICE_CHECK: 'Fresh Price'
-    };
+    // ── Signal pipeline ─────────────────────────────────────────
+    function mtState(g) { return !g ? 'pend' : g.state === 'PASS' ? 'pass' : g.state === 'FAIL' ? 'fail' : 'pend'; }
 
-    function gatePill(gate) {
-        if (!gate) return `<span class="mt-gate-pill mt-gate-pending">—</span>`;
-        const cls = gate.state === 'PASS' ? 'mt-gate-pass' : gate.state === 'FAIL' ? 'mt-gate-fail' : 'mt-gate-pending';
-        const label = gate.state === 'PASS' ? '✓' : gate.state === 'FAIL' ? '✗' : '…';
-        return `<span class="mt-gate-pill ${cls}" title="${(gate.reason || '').replace(/"/g, '&quot;')}">${label}</span>`;
+    function mtAnalyse(sym, gates, breakout, pullback, entry) {
+        const cnt = list => list.filter(n => mtState(gates[n]) === 'pass').length;
+        const firstFail = list => list.find(n => mtState(gates[n]) === 'fail');
+        const bk = cnt(breakout), pb = cnt(pullback), en = cnt(entry);
+        const entryReached = entry.some(n => mtState(gates[n]) !== 'pend');
+        const bkNear = breakout.length && bk >= breakout.length - 1;
+        const pbNear = pullback.length && pb >= pullback.length - 1;
+        const near = entryReached || bkNear || pbNear;
+        let stage, stageCls, blockText, blockOk = false;
+        if (entryReached) {
+            const f = firstFail(entry);
+            stageCls = 'entry';
+            if (!f && en === entry.length) { stage = 'All entry checks passed'; blockText = '<b>Order sent</b> — see Today\'s trades'; blockOk = true; }
+            else if (f) { stage = `Entry ${en}/${entry.length}`; blockText = `<b>Stopped at ${mtEsc(MT_LABELS[f] || f)}</b> — ${mtEsc(gates[f].reason)}`; }
+            else { stage = `Entry ${en}/${entry.length}`; blockText = 'Entry checks in progress'; }
+        } else {
+            const usePb = pullback.length && (pb / pullback.length) > (bk / Math.max(1, breakout.length));
+            const path = usePb ? pullback : breakout;
+            const f = firstFail(path);
+            const ready = (breakout.length && bk === breakout.length) || (pullback.length && pb === pullback.length);
+            stage = ready ? 'Setup ready' : near ? '1 check away' : 'Watching';
+            stageCls = near ? 'near' : '';
+            blockText = f
+                ? `<b>Waiting on ${usePb ? 'pullback' : 'breakout'}: ${mtEsc(MT_LABELS[f] || f)}</b> — ${mtEsc(gates[f].reason)}`
+                : 'No checks evaluated yet';
+        }
+        const score = (entryReached ? 1000 : 0) + (near ? 100 : 0) + en * 10
+            + Math.max(bk / Math.max(1, breakout.length), pb / Math.max(1, pullback.length)) * 9;
+        return { sym, gates, bk, pb, en, entryReached, near, stage, stageCls, blockText, blockOk, score };
+    }
+
+    function mtBar(label, list, gates) {
+        const passed = list.filter(n => mtState(gates[n]) === 'pass').length;
+        return `<div class="mtx-path"><span class="mtx-path-label">${label}</span>
+            <span class="mtx-bar">${list.map(n => `<i class="mtx-seg ${mtState(gates[n])}" title="${mtEsc((MT_LABELS[n] || n) + ': ' + (gates[n]?.reason || 'not reached'))}"></i>`).join('')}</span>
+            <span class="mtx-path-count">${passed}/${list.length}</span></div>`;
+    }
+
+    function mtDetail(title, list, gates) {
+        return `<h5>${title}</h5>` + list.map(n => {
+            const s = mtState(gates[n]);
+            return `<div class="mtx-gate"><span class="mtx-ic ${s}">${s === 'pass' ? '✓' : s === 'fail' ? '✗' : '·'}</span>
+                <span>${mtEsc(MT_LABELS[n] || n)}</span><span class="r">${mtEsc(gates[n]?.reason || 'Not reached yet')}</span></div>`;
+        }).join('');
     }
 
     async function mtGateLoad() {
         try {
             const res = await fetch('/api/dashboard/momentum/gate-status');
             const data = await res.json();
-            const symbols = Object.keys(data.symbols || {});
-            const allGates = [...(data.scanningGates || []), ...(data.entryGates || [])];
+            const scanning = data.scanningGates || [];
+            const breakout = scanning.filter(n => !n.startsWith('PULLBACK_'));
+            const pullback = scanning.filter(n => n.startsWith('PULLBACK_'));
+            const entry = data.entryGates || [];
+            const today = mtTodayIst();
+            const dirBy = Object.fromEntries(mtCandidates.map(c => [c.symbol, c.direction]));
 
-            q('mt-gate-updated').textContent = symbols.length
-                ? `— live, ${symbols.length} symbol(s)` : '— no candidates tracked yet';
+            let stale = 0;
+            const rows = Object.entries(data.symbols || {}).filter(([, gates]) => {
+                const stamps = Object.values(gates).map(g => g.updatedAt).filter(Boolean).sort();
+                const fresh = stamps.length && mtDateIst(stamps[stamps.length - 1]) === today;
+                if (!fresh) stale++;
+                return fresh;
+            }).map(([sym, gates]) => mtAnalyse(sym, gates, breakout, pullback, entry))
+              .sort((a, b) => b.score - a.score || a.sym.localeCompare(b.sym));
 
-            if (symbols.length === 0) {
-                q('mt-gate-header').innerHTML = '';
-                q('mt-gate-body').innerHTML = '';
-                q('mt-gate-cards').innerHTML = '<div class="sub">No watchlist symbols yet today.</div>';
+            q('mt-kpi-near').textContent = rows.filter(r => r.near).length;
+            q('mt-gate-updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            q('mt-gate-stale').textContent = stale ? `${stale} stock(s) with only yesterday's results hidden.` : '';
+
+            const shown = rows.filter(r => mtFilter === 'all' || (mtFilter === 'near' && r.near) || (mtFilter === 'entry' && r.entryReached));
+            if (shown.length === 0) {
+                q('mt-gate-cards').innerHTML = `<div class="sub mtx-empty" style="grid-column:1/-1">${rows.length === 0
+                    ? 'No checks run yet today. They start after the 9:25 AM selection.'
+                    : 'No stocks match this filter right now.'}</div>`;
                 return;
             }
-
-            // Desktop table
-            q('mt-gate-header').innerHTML = '<th>Symbol</th>' +
-                allGates.map(g => `<th>${GATE_LABELS[g] || g}</th>`).join('');
-            q('mt-gate-body').innerHTML = symbols.map(sym => {
-                const gates = data.symbols[sym] || {};
-                return `<tr><td style="font-weight:600">${sym}</td>` +
-                    allGates.map(g => `<td>${gatePill(gates[g])}</td>`).join('') + '</tr>';
-            }).join('');
-
-            // Mobile stacked cards (same data, alternate layout - CSS
-            // media query decides which is actually visible)
-            q('mt-gate-cards').innerHTML = symbols.map(sym => {
-                const gates = data.symbols[sym] || {};
-                return `<div class="mt-gate-symbol-card">
-                    <div class="sym-name">${sym}</div>
-                    ${allGates.map(g => `<div class="mt-gate-row">
-                        <span class="gname">${GATE_LABELS[g] || g}</span>${gatePill(gates[g])}
-                    </div>`).join('')}
+            q('mt-gate-cards').innerHTML = shown.map(r => {
+                const dir = dirBy[r.sym];
+                return `<div class="mtx-sym ${r.entryReached ? 'entry' : r.near ? 'near' : ''} ${mtOpen.has(r.sym) ? 'open' : ''}" data-sym="${mtEsc(r.sym)}">
+                    <div class="mtx-sym-top">
+                        <span class="mtx-sym-name">${mtEsc(r.sym)}</span>
+                        ${dir ? `<span class="mtx-dir ${dir === 'LONG' ? 'long' : 'short'}">${dir}</span>` : ''}
+                        <span class="mtx-stage ${r.stageCls}">${r.stage}</span>
+                    </div>
+                    ${mtBar('Breakout', breakout, r.gates)}
+                    ${mtBar('Pullback', pullback, r.gates)}
+                    ${mtBar('Entry', entry, r.gates)}
+                    <div class="mtx-block ${r.blockOk ? 'ok' : ''}">${r.blockText}</div>
+                    <div class="mtx-detail">
+                        ${mtDetail('Breakout', breakout, r.gates)}
+                        ${mtDetail('Pullback', pullback, r.gates)}
+                        ${mtDetail('Entry', entry, r.gates)}
+                    </div>
                 </div>`;
             }).join('');
         } catch (e) {
-            q('mt-gate-updated').textContent = '— load failed: ' + e.message;
+            q('mt-gate-updated').textContent = 'Gate status failed to load: ' + e.message;
         }
     }
+
+    document.addEventListener('click', e => {
+        const chip = e.target.closest('#mt-filter .mtx-chip');
+        if (chip) {
+            mtFilter = chip.dataset.f;
+            document.querySelectorAll('#mt-filter .mtx-chip').forEach(c => c.classList.toggle('active', c === chip));
+            mtGateLoad();
+            return;
+        }
+        const card = e.target.closest('#mt-gate-cards .mtx-sym');
+        if (card) {
+            const s = card.dataset.sym;
+            mtOpen.has(s) ? mtOpen.delete(s) : mtOpen.add(s);
+            card.classList.toggle('open');
+        }
+    });
 </script>
 <script>
-    // Refresh the gate panel alongside the existing Momentum refresh
-    // cadence, without altering mtLoad() itself.
+    // Refresh the pipeline with the tab, and every 30s while it is open.
     const _origMtLoad = mtLoad;
     mtLoad = async function() { await _origMtLoad(); await mtGateLoad(); };
-    setInterval(() => { const el = q('tc-momentum'); if (el && el.classList.contains('active')) mtGateLoad(); }, 30000);
+    setInterval(() => { const el = q('tc-momentum'); if (el && el.classList.contains('active')) mtLoad(); }, 30000);
 </script>
 
 <script>
@@ -1016,7 +1257,7 @@
     }
 
     function render() {
-        renderHdr(); renderOv(); renderCapital(); loadMomentumCapital();
+        renderHdr(); renderOv(); renderCapital(); loadMomentumCapital(); loadStrategyCapital('dualentry'); loadStrategyCapital('swing');
         renderSectors(); renderNews(); renderAI();
     }
 
@@ -1094,6 +1335,56 @@
                 status.style.color = 'var(--green)';
                 input.value = '';
                 await loadMomentumCapital();
+            } else {
+                status.textContent = data.error || 'Save failed';
+                status.style.color = 'var(--red)';
+            }
+        } catch (e) {
+            status.textContent = 'Save failed - check connection';
+            status.style.color = 'var(--red)';
+        }
+    }
+
+    // Dual Entry and Swing capital - same model and same UI behaviour as
+    // Momentum's (own single-row table each, GET/POST {capital}).
+    const STRATEGY_CAPITAL = {
+        dualentry: { url: '/api/dashboard/dual-entry/capital', avail: 'cap-dualentry-avail',
+                     input: 'cap-dualentry-input', status: 'cap-dualentry-status', reload: () => typeof deLoad === 'function' && deLoad() },
+        swing:     { url: '/api/swing-retest/capital', avail: 'cap-swing-avail',
+                     input: 'cap-swing-input', status: 'cap-swing-status', reload: () => typeof swLoad === 'function' && swLoad() }
+    };
+
+    async function loadStrategyCapital(key) {
+        const c = STRATEGY_CAPITAL[key];
+        try {
+            const res = await fetch(c.url);
+            if (!res.ok) return;
+            const data = await res.json();
+            const el = q(c.avail);
+            if (el) el.textContent = data.capital != null ? '₹' + Number(data.capital).toLocaleString() : '—';
+        } catch (e) { console.error('[CAPITAL] load failed for ' + key, e); }
+    }
+
+    async function saveStrategyCapital(key) {
+        const c = STRATEGY_CAPITAL[key];
+        const input = q(c.input), status = q(c.status);
+        const val = parseFloat(input.value);
+        if (!val || val <= 0) { status.textContent = 'Enter a valid amount'; status.style.color = 'var(--red)'; return; }
+        status.textContent = 'Saving…'; status.style.color = 'var(--muted)';
+        try {
+            const res = await fetch(c.url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ capital: val })
+            });
+            const data = await res.json();
+            if (data.capital != null) {
+                status.textContent = '✅ Saved ₹' + val.toLocaleString();
+                status.style.color = 'var(--green)';
+                input.value = '';
+                await loadStrategyCapital(key);
+                const tab = q(key === 'swing' ? 'tc-swing' : 'tc-dualentry');
+                if (tab && tab.classList.contains('active')) c.reload();
             } else {
                 status.textContent = data.error || 'Save failed';
                 status.style.color = 'var(--red)';
@@ -1715,188 +2006,163 @@
     }
 
     // ═══════════════════════════════════════════════════════════════════
-    // MANUAL SWING TRADING — completely isolated module. Own API base
-    // path (/api/swing, not /api/dashboard), own state variables, own
-    // refresh cycle. Touches nothing above this point.
+    // SWING TAB - intraday daily-level retest strategy. Own sw* names,
+    // reads only /api/swing-retest/*; shares only CSS with other tabs.
     // ═══════════════════════════════════════════════════════════════════
-    const SWING_API = '/api/swing';
-    let swSelectedSymbol = null, swSelectedExchange = null, swSelectedLtp = null;
-    let swCurrentFilter = 'ALL';
-    let swTradesCache = [];
-    let swSearchDebounce = null;
+    const SW_API = '/api/swing-retest';
+    const SW_LABELS = {
+        LEVEL_RETEST: 'Level retest', VWAP_SIDE: 'VWAP side', STRUCTURAL_RISK: 'Structural risk',
+        ROOM_TO_TARGET: 'Room to target', POSITION_SIZING: 'Position size', MARGIN_CHECK: 'Margin',
+        FRESH_PRICE_CHECK: 'Fresh price'
+    };
+    const SW_LEVEL_NAMES = { PDH: 'Prev day high', PDL: 'Prev day low', PDC: 'Prev day close',
+        PWH: 'Prev week high', PWL: 'Prev week low', DAILY_SR: 'Daily S/R' };
+    let swFilter = 'all';
+    const swOpen = new Set();
+    const swEsc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    const swNum = v => (v === '' || v === null || v === undefined) ? null : Number(v);
+    const swRs = v => v === null || isNaN(v) ? '—' : '₹' + Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+    const swState = g => !g ? 'pend' : g.state === 'PASS' ? 'pass' : g.state === 'FAIL' ? 'fail' : 'pend';
 
-    function swSearchInstruments(query) {
-        clearTimeout(swSearchDebounce);
-        if (!query || query.trim().length < 2) { html('sw-search-results', ''); return; }
-        swSearchDebounce = setTimeout(async () => {
-            try {
-                const res = await fetch(SWING_API + '/instruments/search?q=' + encodeURIComponent(query));
-                const list = await res.json();
-                if (!list.length) { html('sw-search-results', '<div class="sub" style="padding:6px">No matches</div>'); return; }
-                html('sw-search-results', list.map(i => `
-                    <div onclick='swSelectInstrument(${JSON.stringify(i.symbol)}, ${JSON.stringify(i.exchange)}, ${i.ltp || 0})'
-                         style="padding:6px 8px;cursor:pointer;border-bottom:1px solid var(--border);font-size:12px"
-                         onmouseover="this.style.background='#21262d'" onmouseout="this.style.background='transparent'">
-                        <b>${i.symbol}</b> <span class="sub">${i.companyName||''}</span>
-                        <span style="float:right">${i.exchange} ${i.ltp?('₹'+parseFloat(i.ltp).toFixed(2)):''} ${i.changePct!=null?`<span style="color:${i.changePct>=0?'var(--green)':'var(--red)'}">(${i.changePct>=0?'+':''}${parseFloat(i.changePct).toFixed(2)}%)</span>`:''}</span>
-                    </div>`).join(''));
-            } catch (e) { console.error('[SWING] search failed', e); }
-        }, 300);
-    }
-
-    function swSelectInstrument(symbol, exchange, ltp) {
-        swSelectedSymbol = symbol; swSelectedExchange = exchange; swSelectedLtp = ltp;
-        set('sw-sel-symbol', symbol + ' (' + exchange + ')');
-        set('sw-sel-ltp', ltp ? ltp.toFixed(2) : '—');
-        q('sw-selected').style.display = 'block';
-        html('sw-search-results', '');
-        q('sw-search-input').value = '';
-        set('sw-buy-status', '');
-    }
-
-    function swToggleTargetMode() {
-        const mode = document.querySelector('input[name="sw-target-mode"]:checked').value;
-        q('sw-target-pct').style.display = mode === 'pct' ? 'block' : 'none';
-        q('sw-target-price').style.display = mode === 'price' ? 'block' : 'none';
-    }
-
-    async function swPlaceBuy() {
-        const qty = parseInt(q('sw-qty').value);
-        const mode = document.querySelector('input[name="sw-target-mode"]:checked').value;
-        const targetPct = mode === 'pct' ? parseFloat(q('sw-target-pct').value) : null;
-        const targetPrice = mode === 'price' ? parseFloat(q('sw-target-price').value) : null;
-        const status = q('sw-buy-status');
-
-        if (!swSelectedSymbol) { status.textContent = 'Select a stock first'; status.style.color = 'var(--red)'; return; }
-        if (!qty || qty <= 0) { status.textContent = 'Enter a valid quantity'; status.style.color = 'var(--red)'; return; }
-        if (mode === 'pct' && (!targetPct || targetPct <= 0)) { status.textContent = 'Enter a valid target %'; status.style.color = 'var(--red)'; return; }
-        if (mode === 'price' && (!targetPrice || targetPrice <= 0)) { status.textContent = 'Enter a valid target price'; status.style.color = 'var(--red)'; return; }
-
-        status.textContent = 'Placing CNC buy order…'; status.style.color = 'var(--muted)';
+    async function swLoad() {
         try {
-            const res = await fetch(SWING_API + '/buy', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    symbol: swSelectedSymbol, exchange: swSelectedExchange,
-                    quantity: qty, targetPct: targetPct, targetPrice: targetPrice
-                })
-            });
-            const data = await res.json();
-            if (res.ok) {
-                status.textContent = `✅ Bought ${data.quantity} ${data.symbol} @ ₹${parseFloat(data.buyPrice).toFixed(2)}`;
-                status.style.color = 'var(--green)';
-                q('sw-qty').value = ''; q('sw-target-pct').value = ''; q('sw-target-price').value = '';
-                swLoadTrades();
-            } else {
-                status.textContent = '❌ ' + (data.error || 'Buy failed');
-                status.style.color = 'var(--red)';
-            }
+            const [sRes, tRes, gRes] = await Promise.all([
+                fetch(SW_API + '/status'), fetch(SW_API + '/trades/today'), fetch(SW_API + '/gate-status')
+            ]);
+            if (!sRes.ok) throw new Error('status ' + sRes.status);
+            const st = await sRes.json(), trades = await tRes.json(), gd = await gRes.json();
+
+            const badge = q('sw-status-badge');
+            badge.textContent = st.enabled ? 'LIVE' : 'DISABLED';
+            badge.className = 'dex-badge ' + (st.enabled ? 'live' : 'off');
+            q('sw-max-rt').textContent = st.maxRetestsPerLevel ?? 3;
+            q('sw-cutoff').textContent = st.entryCutoff ?? '14:45';
+            q('sw-exit').textContent = st.forceExit ?? '15:15';
+            q('sw-kpi-watch').textContent = (st.candidates || []).length;
+            q('sw-kpi-trades').textContent = `${st.tradesToday ?? 0} / ${st.maxTradesPerDay ?? 3}`;
+            q('sw-kpi-open').textContent = st.hasActiveTrade ? '1' : '0';
+            q('sw-kpi-capital').textContent = swRs(st.capital);
+
+            swRenderTrades(Array.isArray(trades) ? trades : []);
+            swRenderCards(st.candidates || [], gd);
+            q('sw-updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-IN',
+                { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit' });
         } catch (e) {
-            status.textContent = '❌ ' + e.message;
-            status.style.color = 'var(--red)';
+            q('sw-updated').textContent = 'Load failed: ' + e.message;
         }
     }
 
-    function swSetFilter(filter, btnEl) {
-        swCurrentFilter = filter;
-        document.querySelectorAll('.sw-filter-btn').forEach(b => b.classList.remove('active'));
-        btnEl.classList.add('active');
-        swLoadTrades();
+    function swRenderTrades(list) {
+        let pnl = 0, any = false;
+        list.forEach(t => { const p = swNum(t.realizedPnl); if (p !== null && (t.status === 'CLOSED' || t.partialDone)) { any = true; pnl += p; } });
+        const el = q('sw-kpi-pnl');
+        el.textContent = any ? (pnl >= 0 ? '+' : '−') + swRs(Math.abs(pnl)) : '—';
+        el.className = 'mtx-kpi-val ' + (!any ? '' : pnl >= 0 ? 'mtx-green' : 'mtx-red');
+
+        const card = q('sw-trade-card');
+        if (list.length === 0) { card.style.display = 'none'; return; }
+        card.style.display = 'block';
+        q('sw-trade-body').innerHTML = list.map(t => {
+            const act = t.status === 'ACTIVE';
+            const p = swNum(t.realizedPnl);
+            return `<div class="mtx-trade ${act ? 'active' : ''}">
+                <div class="mtx-sym-top" style="margin:0">
+                    <span class="mtx-sym-name">${swEsc(t.symbol)}</span>
+                    <span class="mtx-dir ${t.direction === 'LONG' ? 'long' : 'short'}">${swEsc(t.direction)}</span>
+                    <span class="mtx-pill ${act ? 'active' : ''}" style="margin-left:auto">${act ? (t.partialDone ? 'OPEN · HALF BOOKED' : 'OPEN') : 'CLOSED'}</span>
+                </div>
+                <div class="sub" style="margin-top:4px">Retest #${swEsc(t.retestNo)} of ${swEsc(SW_LEVEL_NAMES[t.levelName] || t.levelName)} ${swRs(swNum(t.levelPrice))}</div>
+                <div class="mtx-trade-grid">
+                    <div><div class="sub">Entry</div>${swRs(swNum(t.entryPrice))}</div>
+                    <div><div class="sub">${t.partialDone ? 'Stop (moved)' : 'Stop-loss'}</div>${swRs(swNum(t.stopLoss))}</div>
+                    <div><div class="sub">Target</div>${swRs(swNum(t.target))}</div>
+                    <div><div class="sub">Qty</div>${act ? `${swEsc(t.remainingQty)} of ${swEsc(t.quantity)}` : swEsc(t.quantity)}</div>
+                    ${act ? '' : `<div><div class="sub">Exit</div>${swRs(swNum(t.exitPrice))}</div>`}
+                    <div><div class="sub">${act ? 'Booked' : 'P&amp;L'}</div><span class="${p >= 0 ? 'mtx-green' : 'mtx-red'}">${p === null ? '—' : (p >= 0 ? '+' : '−') + swRs(Math.abs(p))}</span></div>
+                </div>
+                ${act ? '' : `<div class="sub" style="margin-top:6px">${swEsc(t.exitReason)}</div>`}
+            </div>`;
+        }).join('');
     }
 
-    async function swLoadTrades() {
-        try {
-            const res = await fetch(SWING_API + '/trades?filter=' + swCurrentFilter);
-            swTradesCache = await res.json();
-            swRenderTrades();
-            swRenderSummary();
-        } catch (e) { console.error('[SWING] loadTrades failed', e); }
+    function swRenderCards(cands, gd) {
+        const names = gd.gateNames || Object.keys(SW_LABELS);
+        const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+        let stale = 0;
+        const gatesBy = {};
+        Object.entries(gd.symbols || {}).forEach(([sym, g]) => {
+            const ts = Object.values(g).map(x => x.updatedAt).filter(Boolean).sort();
+            if (ts.length && new Date(ts[ts.length - 1]).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) === today) gatesBy[sym] = g; else stale++;
+        });
+        const rows = cands.map(c => ({ ...c }));
+        Object.keys(gatesBy).forEach(s => { if (!rows.some(r => r.symbol === s)) rows.push({ symbol: s, left: true, note: 'Tried an entry earlier today', levels: [] }); });
+        rows.forEach(r => {
+            r.gates = gatesBy[r.symbol];
+            r.tried = !!r.gates && names.some(n => swState(r.gates[n]) !== 'pend');
+            r.passed = r.gates ? names.filter(n => swState(r.gates[n]) === 'pass').length : 0;
+            r.firstFail = r.gates ? names.find(n => swState(r.gates[n]) === 'fail') : null;
+            r.cls = r.triggered ? 'trig' : r.liveLevel ? 'zone' : 'none';
+            r.rank = (r.tried ? 8 : 0) + (r.triggered ? 4 : 0) + (r.liveLevel ? 2 : 0);
+        });
+        rows.sort((a, b) => b.rank - a.rank || a.symbol.localeCompare(b.symbol));
 
-        // ADDED (per explicit request: "if not taken can we add the
-        // reason in dashboard why its not taken") - independent fetch,
-        // failure here never blocks the trades table above from rendering.
-        try {
-            const res = await fetch(SWING_API + '/auto-selection/last-run');
-            const summary = await res.json();
-            swRenderAutoSummary(summary);
-        } catch (e) { console.error('[SWING] auto-selection summary fetch failed', e); }
-    }
-
-    function swRenderAutoSummary(s) {
-        const el = q('sw-auto-summary');
-        if (!el) return;
-        if (!s) {
-            el.innerHTML = 'Auto-selection has not run yet today (runs at the configured ' +
-                    'trigger time, default 3:00 PM) - or a manual trade already exists today, ' +
-                    'which skips auto-selection entirely.';
+        q('sw-kpi-live').textContent = rows.filter(r => r.liveLevel).length;
+        q('sw-stale').textContent = stale ? `${stale} stock(s) with only yesterday's results hidden.` : '';
+        const shown = rows.filter(r => swFilter === 'all' || (swFilter === 'live' && (r.liveLevel || r.triggered)) || (swFilter === 'tried' && r.tried));
+        if (shown.length === 0) {
+            q('sw-cards').innerHTML = `<div class="sub mtx-empty" style="grid-column:1/-1">${rows.length === 0
+                ? 'No stocks yet. Selection runs at 9:25 AM, then every 15 minutes.' : 'No stocks match this filter right now.'}</div>`;
             return;
         }
-        const selectedLine = s.selectedSymbol
-            ? `<span style="color:var(--green);font-weight:600">Selected: ${s.selectedSymbol}</span>`
-            : `<span style="color:var(--gold);font-weight:600">No stock selected today</span>`;
-        el.innerHTML = `
-            ${selectedLine}<br>
-            <div style="margin-top:8px;line-height:1.8">
-                Total equity scanned: <b>${s.totalEquityScanned.toLocaleString()}</b><br>
-                Failed daily/weekly/monthly/yearly thresholds: <b>${s.failedQualification.toLocaleString()}</b><br>
-                Failed mandatory momentum: <b>${s.failedMomentum.toLocaleString()}</b><br>
-                In 15-day cooling period: <b>${s.skippedCoolingPeriod.toLocaleString()}</b><br>
-                No recent price data: <b>${s.noRecentPriceData.toLocaleString()}</b><br>
-                Qualifying candidates found: <b>${s.qualifyingCandidates.toLocaleString()}</b>
-            </div>
-            <div class="sub" style="margin-top:8px">${s.outcome}</div>
-            <div class="sub" style="margin-top:4px">Last run: ${s.runAt}</div>
-        `;
+        q('sw-cards').innerHTML = shown.map(r => {
+            const label = r.left ? (r.passed === names.length ? 'Traded' : 'Entry rejected')
+                : r.triggered ? 'Retest now' : r.liveLevel ? 'Live level' : 'Waiting';
+            const verdict = !r.tried ? '' : r.firstFail
+                ? `<div class="mtx-block"><b>Stopped at ${swEsc(SW_LABELS[r.firstFail] || r.firstFail)}</b> — ${swEsc(r.gates[r.firstFail].reason)}</div>`
+                : r.passed === names.length ? `<div class="mtx-block ok"><b>All 7 checks passed</b> — order sent, see Today's trades</div>`
+                : `<div class="mtx-block">Entry checks in progress</div>`;
+            const lv = (r.levels || []).slice().sort((a, b) => b.price - a.price);
+            return `<div class="mtx-sym ${r.tried ? 'entry' : r.liveLevel ? 'near' : ''} ${swOpen.has(r.symbol) ? 'open' : ''}" data-sym="${swEsc(r.symbol)}">
+                <div class="mtx-sym-top">
+                    <span class="mtx-sym-name">${swEsc(r.symbol)}</span>
+                    ${r.direction ? `<span class="mtx-dir ${r.direction === 'LONG' ? 'long' : 'short'}">${swEsc(r.direction)}</span>` : ''}
+                    <span class="dex-state ${r.left ? (r.passed === names.length ? 'trig' : 'dead') : r.cls}"><i class="dex-dot ${r.left ? (r.passed === names.length ? 'trig' : 'dead') : r.cls}"></i>${label}</span>
+                </div>
+                ${r.sector ? `<div class="dex-sector">${swEsc(r.sector)} (#${swEsc(r.sectorRank)})</div>` : ''}
+                <div class="dex-note" style="margin-top:6px">${swEsc(r.note || 'Waiting for first evaluation')}</div>
+                ${r.gates ? `<div class="mtx-path" style="margin-top:8px"><span class="mtx-path-label">Entry</span>
+                    <span class="mtx-bar">${names.map(n => `<i class="mtx-seg ${swState(r.gates[n])}" title="${swEsc((SW_LABELS[n] || n) + ': ' + (r.gates[n]?.reason || 'not reached'))}"></i>`).join('')}</span>
+                    <span class="mtx-path-count">${r.passed}/${names.length}</span></div>` : ''}
+                ${verdict}
+                <div class="mtx-detail">
+                    <h5>Daily levels</h5>
+                    ${lv.length ? lv.map(l => `<div class="mtx-gate"><span class="mtx-ic pend">—</span><span>${swEsc(SW_LEVEL_NAMES[l.name] || l.name)}</span><span class="r">${swRs(l.price)}</span></div>`).join('')
+                        : '<div class="sub">Daily levels not loaded yet.</div>'}
+                    <h5>Entry checks</h5>
+                    ${r.gates ? names.map(n => { const s = swState(r.gates[n]); return `<div class="mtx-gate"><span class="mtx-ic ${s}">${s === 'pass' ? '✓' : s === 'fail' ? '✗' : '·'}</span>
+                        <span>${swEsc(SW_LABELS[n] || n)}</span><span class="r">${swEsc(r.gates[n]?.reason || 'Not reached yet')}</span></div>`; }).join('')
+                        : '<div class="sub">No entry tried yet. Checks run only when a retest triggers.</div>'}
+                </div>
+            </div>`;
+        }).join('');
     }
 
-    function swRenderSummary() {
-        const active = swTradesCache.filter(t => t.tradeStatus === 'ACTIVE');
-        const closedToday = swTradesCache.filter(t => t.tradeStatus === 'CLOSED' &&
-                t.buyDate === new Date().toISOString().slice(0,10));
-        const invested = active.reduce((s,t) => s + (parseFloat(t.investedAmount)||0), 0);
-        const unrealized = active.reduce((s,t) => s + (parseFloat(t.pnl)||0), 0);
-
-        set('sw-active-count', active.length);
-        set('sw-closed-today', closedToday.length);
-        set('sw-invested', '₹' + invested.toLocaleString(undefined,{maximumFractionDigits:0}));
-        const ue = q('sw-unrealized');
-        if (ue) { ue.textContent = (unrealized>=0?'+':'') + '₹' + unrealized.toFixed(0);
-                  ue.style.color = unrealized>=0 ? 'var(--green)' : 'var(--red)'; }
-    }
-
-    function swRenderTrades() {
-        const searchTerm = (q('sw-table-search')?.value || '').toUpperCase();
-        const filtered = swTradesCache.filter(t => !searchTerm || t.symbol.includes(searchTerm));
-
-        if (!filtered.length) {
-            q('sw-trades-empty').style.display = 'block';
-            html('sw-trades-body', '');
+    document.addEventListener('click', e => {
+        const chip = e.target.closest('#sw-filter .mtx-chip');
+        if (chip) {
+            swFilter = chip.dataset.f;
+            document.querySelectorAll('#sw-filter .mtx-chip').forEach(c => c.classList.toggle('active', c === chip));
+            swLoad();
             return;
         }
-        q('sw-trades-empty').style.display = 'none';
-
-        html('sw-trades-body', filtered.map(t => {
-            const pnl = parseFloat(t.pnl);
-            const pnlColor = isNaN(pnl) ? 'var(--muted)' : (pnl >= 0 ? 'var(--green)' : 'var(--red)');
-            const pnlText = isNaN(pnl) ? '—' : ((pnl>=0?'+':'') + '₹' + pnl.toFixed(0) +
-                    (t.pnlPct!=null ? ` (${t.pnlPct>=0?'+':''}${parseFloat(t.pnlPct).toFixed(1)}%)` : ''));
-            const statusColor = t.tradeStatus === 'ACTIVE' ? 'var(--blue)' : 'var(--muted)';
-            return `<tr style="border-bottom:1px solid var(--border)">
-                <td><b>${t.symbol}</b></td>
-                <td class="sub">${t.companyName||'—'}</td>
-                <td>₹${parseFloat(t.buyPrice).toFixed(2)}</td>
-                <td>₹${t.currentPrice ? parseFloat(t.currentPrice).toFixed(2) : '—'}</td>
-                <td>₹${parseFloat(t.targetPrice).toFixed(2)}</td>
-                <td>${t.quantity}</td>
-                <td>₹${parseFloat(t.investedAmount).toFixed(0)}</td>
-                <td style="color:${pnlColor};font-weight:600">${pnlText}</td>
-                <td>${t.buyDate}</td>
-                <td><span class="pill" style="color:${statusColor}">${t.tradeStatus}</span></td>
-                <td class="sub">${t.sellStatus}${t.exitReason ? ' ('+t.exitReason+')' : ''}</td>
-            </tr>`;
-        }).join(''));
-    }
+        const card = e.target.closest('#sw-cards .mtx-sym');
+        if (card) {
+            const s = card.dataset.sym;
+            swOpen.has(s) ? swOpen.delete(s) : swOpen.add(s);
+            card.classList.toggle('open');
+        }
+    });
+    setInterval(() => { const el = q('tc-swing'); if (el && el.classList.contains('active')) swLoad(); }, 30000);
 
     // ===================================================================
     // HERO OR ZERO - completely independent module. Fetches ONLY from
@@ -1990,11 +2256,11 @@
         hzLoad(); setInterval(hzLoad, 15000);
     });
 
-    // Own independent refresh cycle — 10s, swing-trade granularity, not
+    // Main dashboard refresh (3s). The Swing tab refreshes itself every 30s
+    // while open, via swLoad() above - not
     // tied to the main dashboard's 3s poll at all.
     window.addEventListener('DOMContentLoaded', () => {
         load(); setInterval(load, 3000);
-        swLoadTrades(); setInterval(swLoadTrades, 10000);
     });
 </script>
 </body>

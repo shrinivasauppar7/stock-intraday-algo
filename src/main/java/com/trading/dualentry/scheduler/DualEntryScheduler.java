@@ -23,8 +23,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * DualEntryScheduler — own, fully isolated scheduler for the new
- * Breakout + Pullback strategy (per explicit user request).
+ * DualEntryScheduler — own, fully isolated scheduler for the Dual Entry
+ * strategy, now ORDER BLOCK + VOLUME PROFILE (per explicit user request).
  *
  * OWN state entirely: own candidate list, own active-trade reference,
  * own daily trade counter, own traded-symbols set, own lock. Zero
@@ -44,6 +44,7 @@ public class DualEntryScheduler {
     private final MomentumSelectionService selectionService;
     private final DualEntryCandleService candleService;
     private final DualEntryTradingService tradingService;
+    private final com.trading.dualentry.repository.DualEntryTradeRepository repository;
 
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
     private final ReentrantLock tickLock = new ReentrantLock();
@@ -62,11 +63,61 @@ public class DualEntryScheduler {
     private volatile LocalDate lastResetDate = LocalDate.now(IST);
 
     public DualEntryScheduler(DualEntryConfig config, MomentumSelectionService selectionService,
-                              DualEntryCandleService candleService, DualEntryTradingService tradingService) {
+                              DualEntryCandleService candleService, DualEntryTradingService tradingService,
+                              com.trading.dualentry.repository.DualEntryTradeRepository repository) {
         this.config = config;
         this.selectionService = selectionService;
         this.candleService = candleService;
         this.tradingService = tradingService;
+        this.repository = repository;
+    }
+
+    /**
+     * RESTART RECOVERY (gap found in pre-deploy review): without this, a
+     * redeploy/restart mid-day reset the trade counter to 0 and forgot any
+     * open position - the position was then never monitored, never
+     * trailed and never force-exited at 15:15 (only Zerodha's own MIS
+     * auto square-off would close it), and the strategy could exceed its
+     * daily cap or re-trade the same stock. Re-arms all three from the
+     * database, same pattern Momentum's scheduler already uses.
+     */
+    @jakarta.annotation.PostConstruct
+    public void recoverState() {
+        try {
+            var todays = repository.findToday();
+            tradesToday.set(todays.size());
+            todays.forEach(t -> tradedSymbolsToday.add(t.getSymbol()));
+            var open = new java.util.ArrayList<>(repository.findActive());
+            // FIX (pre-deploy review): a trade still marked ACTIVE from an EARLIER
+            // day was an MIS position the broker already auto-squared-off. Resuming
+            // it would let the stop-loss check place an "exit" order today, which
+            // would OPEN a brand-new opposite position. Close it in the DB only.
+            open.removeIf(t -> {
+                boolean stale = t.getTradeDate() != null && t.getTradeDate().isBefore(LocalDate.now(IST));
+                if (stale) {
+                    log.warn("[DUAL-ENTRY-SCHEDULER] {} still marked open from {} - closed in the database only " +
+                                    "(broker auto-squared-off the MIS position; no order placed). Verify in Zerodha.",
+                            t.getSymbol(), t.getTradeDate());
+                    repository.markClosed(t.getTradeId(), null, null, "BROKER_SQUAREOFF_PRIOR_DAY");
+                }
+                return stale;
+            });
+            if (!open.isEmpty()) {
+                activeTrade.set(open.get(0));
+                log.info("[DUAL-ENTRY-SCHEDULER] Restart recovery: resuming OPEN trade {} - {}/{} trades today",
+                        open.get(0).getSymbol(), tradesToday.get(), config.getMaxTradesPerDay());
+                if (open.size() > 1) {
+                    log.warn("[DUAL-ENTRY-SCHEDULER] {} open Dual Entry trades found in the database - only one " +
+                                    "can be managed at a time; check the others manually: {}", open.size(),
+                            open.stream().map(DualEntryTrade::getSymbol).toList());
+                }
+            } else if (!todays.isEmpty()) {
+                log.info("[DUAL-ENTRY-SCHEDULER] Restart recovery: {}/{} trades already taken today",
+                        tradesToday.get(), config.getMaxTradesPerDay());
+            }
+        } catch (Exception e) {
+            log.warn("[DUAL-ENTRY-SCHEDULER] Restart recovery failed (starting fresh): {}", e.getMessage());
+        }
     }
 
     @Scheduled(fixedRate = 30000)
@@ -102,18 +153,12 @@ public class DualEntryScheduler {
             if (dueForRescan && !now.isBefore(config.getSelectionTime())) {
                 List<MomentumCandidate> fresh = selectionService.selectCandidates();
                 lastScanTime = java.time.LocalDateTime.now(IST);
-                // FIX (watchlist-mismatch fix, per explicit user request):
-                // pattern-aware retention, same philosophy as Momentum's
-                // own scheduler - keep candidates currently showing an
-                // actively-forming pattern instead of discarding them on
-                // every rescan. Checked freshly here (live call) rather
-                // than via a stored flag, since Dual Entry's own candle
-                // service is deliberately side-effect-free and never
-                // mutates the shared MomentumCandidate object.
+                // Pattern-aware retention: keep candidates that currently have
+                // a valid, unbroken order block waiting for a retest, so a
+                // rescan never drops a setup that is about to trigger.
                 List<MomentumCandidate> kept = todaysCandidates.stream()
                         .filter(c -> !tradedSymbolsToday.contains(c.getSymbol()))
-                        .filter(c -> candleService.evaluateBreakout(c).validConsolidation()
-                                || candleService.evaluatePullback(c).triggered())
+                        .filter(c -> candleService.evaluateOrderBlock(c).zoneFound())
                         .toList();
                 java.util.Set<String> keptSymbols = kept.stream()
                         .map(MomentumCandidate::getSymbol).collect(java.util.stream.Collectors.toSet());
@@ -140,39 +185,25 @@ public class DualEntryScheduler {
             for (MomentumCandidate candidate : todaysCandidates) {
                 if (tradedSymbolsToday.contains(candidate.getSymbol())) continue;
 
-                var breakout = candleService.evaluateBreakout(candidate);
-                if (breakout.validConsolidation() && breakout.breakoutTriggered()) {
-                    try {
-                        DualEntryTrade trade = tradingService.enterBreakout(candidate,
-                                breakout.consolidationHigh(), breakout.consolidationLow());
-                        activeTrade.set(trade);
-                        tradesToday.incrementAndGet();
-                        tradedSymbolsToday.add(candidate.getSymbol());
-                        log.info("[DUAL-ENTRY-SCHEDULER] BREAKOUT trade entered: {}", candidate.getSymbol());
-                    } catch (DualEntryStrategyException e) {
-                        log.info("[DUAL-ENTRY-SCHEDULER] Breakout entry rejected for {}: {}",
-                                candidate.getSymbol(), e.getMessage());
-                        continue;
-                    }
-                    return;
-                }
+                var signal = candleService.evaluateOrderBlock(candidate);
+                if (!signal.triggered()) continue;
 
-                var pullback = candleService.evaluatePullback(candidate);
-                if (pullback.triggered()) {
-                    try {
-                        DualEntryTrade trade = tradingService.enterPullback(candidate,
-                                pullback.level(), pullback.dailyAtr(), pullback.direction());
-                        activeTrade.set(trade);
-                        tradesToday.incrementAndGet();
-                        tradedSymbolsToday.add(candidate.getSymbol());
-                        log.info("[DUAL-ENTRY-SCHEDULER] PULLBACK trade entered: {}", candidate.getSymbol());
-                    } catch (DualEntryStrategyException e) {
-                        log.info("[DUAL-ENTRY-SCHEDULER] Pullback entry rejected for {}: {}",
-                                candidate.getSymbol(), e.getMessage());
-                        continue;
-                    }
-                    return;
+                // One attempt per order block: mark it used BEFORE entering, so a
+                // rejected attempt is not retried every 30 seconds on the same candle.
+                candleService.markZoneUsed(signal.zoneKey());
+                try {
+                    DualEntryTrade trade = tradingService.enterOrderBlock(candidate, signal);
+                    activeTrade.set(trade);
+                    tradesToday.incrementAndGet();
+                    tradedSymbolsToday.add(candidate.getSymbol());
+                    log.info("[DUAL-ENTRY-SCHEDULER] ORDER BLOCK trade entered: {} - {}",
+                            candidate.getSymbol(), signal.note());
+                } catch (DualEntryStrategyException e) {
+                    log.info("[DUAL-ENTRY-SCHEDULER] Order block entry rejected for {}: {}",
+                            candidate.getSymbol(), e.getMessage());
+                    continue;
                 }
+                return;
             }
         } finally {
             tickLock.unlock();

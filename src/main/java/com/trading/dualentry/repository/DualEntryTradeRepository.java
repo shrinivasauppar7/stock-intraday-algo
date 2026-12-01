@@ -101,7 +101,9 @@ public class DualEntryTradeRepository {
                         .consolidationHigh(rs.getBigDecimal("consolidation_high"))
                         .consolidationLow(rs.getBigDecimal("consolidation_low"))
                         .quantity(rs.getInt("quantity")).entryOrderId(rs.getString("entry_order_id"))
-                        .status(rs.getString("status")).build());
+                        .status(rs.getString("status"))
+                        .tradeDate(rs.getDate("trade_date") != null ? rs.getDate("trade_date").toLocalDate() : null)
+                        .build());
     }
 
     public int countTradesToday() {

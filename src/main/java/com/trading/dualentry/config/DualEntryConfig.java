@@ -8,8 +8,8 @@ import org.springframework.stereotype.Component;
 import java.time.LocalTime;
 
 /**
- * DualEntryConfig — configuration for the new, isolated Breakout +
- * Pullback strategy (per explicit user request).
+ * DualEntryConfig — configuration for the isolated Dual Entry strategy,
+ * now ORDER BLOCK + VOLUME PROFILE (per explicit user request).
  *
  * COMPLETELY SEPARATE from MomentumConfig - own YAML namespace
  * (dual-entry-strategy.*), own defaults, zero shared fields. Changing
@@ -29,11 +29,18 @@ public class DualEntryConfig {
     private int topStocksPerSector = 3;
 
     private double capital = 10000.0;
-    private int minConsolidationCandles = 2;
-    private int maxConsolidationCandles = 8;
-    private double maxCandleBodyPct = 0.003;
-    private double volatilityRejectMultiple = 2.0;
-    private double riskRewardRatio = 1.5;
+
+    // ── Order Block rules ──
+    private int obBosLookback = 10;              // impulse must break the high/low of the 10 candles before the OB
+    private double obImpulseRangeMultiple = 1.5; // each of the 2 impulse candles >= 1.5x the day's average range
+    private double obStopAtrBuffer = 0.15;       // stop = beyond the OB zone by 0.15 x ATR(14)
+    private double minRewardRisk = 2.0;          // swing target must be >= 2R away, else skip
+
+    // ── Volume Profile rule ──
+    // The OB zone must contain the session POC, or the VAL (LONG) / VAH
+    // (SHORT), within this many profile buckets of tolerance.
+    private int vpZoneToleranceBuckets = 1;
+
     private int maxTradesPerDay = 2;
     private double trailingStopConsolidationRangeMultiple = 0.5;
 
@@ -42,18 +49,4 @@ public class DualEntryConfig {
 
     private long orderPollIntervalMs = 3000;
     private int orderPollMaxAttempts = 10;
-
-    // Order Book gate thresholds - RESOLVED (per explicit user
-    // authorization, no longer pending): spec items #10 and #11
-    // described the same "Hard Order Book Gate" with conflicting
-    // numbers (#10: uniform 1.50 ratio, 3 samples; #11: asymmetric
-    // 1.50 LONG / 3.00 SHORT, 5 samples). #11 is adopted as final -
-    // it is the more specific, directionally-complete version, and a
-    // uniform 1.50 would leave SHORT under-protected relative to what
-    // #11 explicitly specifies for that direction. This is the
-    // authoritative, production value - not subject to further change
-    // without an explicit new instruction.
-    private double orderBookLongRatioMin = 1.50;
-    private double orderBookShortRatioMin = 3.00;
-    private int orderBookConsecutiveSamples = 5;
 }

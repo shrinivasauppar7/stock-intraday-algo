@@ -22,7 +22,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.context.event.EventListener;
 import com.trading.events.CandleCompleteEvent;
@@ -102,7 +101,18 @@ public class MomentumScheduler {
     @Getter
     private volatile List<MomentumCandidate> todaysCandidates = List.of();
 
-    private final AtomicReference<MomentumTrade> activeTrade = new AtomicReference<>();
+    // CONCURRENT TRADES (per explicit user request: "continue for the
+    // trade, no need to wait for the 1st trade to complete or stop").
+    // Was a single AtomicReference - one open trade blocked all new
+    // entries until it closed. Now every open trade is held here, keyed
+    // by symbol, and each one is monitored independently every tick
+    // while scanning for the next entry continues. The total number of
+    // trades (open + closed) is still bounded by maxTradesPerDay, so
+    // this can never hold more than maxTradesPerDay positions at once.
+    // LinkedHashMap order (wrapped synchronized) keeps EOD exit and
+    // monitoring in entry order; all access is already under tickLock.
+    private final Map<String, MomentumTrade> activeTrades =
+            java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>());
 
     public MomentumScheduler(MomentumConfig config, MomentumSelectionService selectionService,
                              MomentumCandleService candleService,
@@ -123,6 +133,14 @@ public class MomentumScheduler {
                 config.getTopStocksPerSector(), config.getRiskRewardRatio(),
                 config.getMaxTradesPerDay());
 
+        // FIX (bug found in pre-deploy review): lastResetDate started as
+        // null, so the very first tick after startup treated today as a
+        // "new day" and cleared everything recovered below - open trades
+        // stopped being monitored (no SL/trail/15:15 exit from this app),
+        // the daily cap reset to 0 and already-traded stocks could be
+        // traded again. Marking today as already reset keeps the recovery.
+        lastResetDate = LocalDate.now(IST);
+
         // Restart recovery - correctly re-arm the trade counter and
         // traded-symbols set from real DB state, and resume monitoring
         // any still-ACTIVE trade.
@@ -132,16 +150,22 @@ public class MomentumScheduler {
 
         var activeTrades = repository.findActive();
         if (!activeTrades.isEmpty()) {
-            activeTrade.set(activeTrades.get(0));
+            // CONCURRENT TRADES: recover EVERY still-ACTIVE trade, not
+            // just the first - with concurrent entries there can be more
+            // than one open position at restart time.
+            activeTrades.forEach(t -> this.activeTrades.put(t.getSymbol(), t));
             selectionAttemptedToday.set(true);
             // FIX: without this, the 15-minute rescan would never
             // trigger again after a restart (dueForRescan requires
             // lastScanTime != null, and nothing else would ever set it
             // once selectionAttemptedToday is already true).
             lastScanTime = java.time.LocalDateTime.now(IST);
-            log.info("[MOMENTUM-SCHEDULER] Restart recovery: found 1 ACTIVE trade ({}), " +
+            log.info("[MOMENTUM-SCHEDULER] Restart recovery: found {} ACTIVE trade(s) ({}), " +
                             "{}/{} trades taken today - monitoring will resume automatically",
-                    activeTrades.get(0).getSymbol(), tradesToday.get(), config.getMaxTradesPerDay());
+                    activeTrades.size(),
+                    activeTrades.stream().map(MomentumTrade::getSymbol)
+                            .collect(java.util.stream.Collectors.joining(", ")),
+                    tradesToday.get(), config.getMaxTradesPerDay());
 
             // FIX (per explicit user investigation: "no auto square off
             // happened for momentum and AI... why"). Makes this exact
@@ -274,7 +298,7 @@ public class MomentumScheduler {
             pullbackLoggedToday.clear(); // pullback log-once tracking resets daily too
             selectionAttemptedToday.set(false);
             todaysCandidates = List.of();
-            activeTrade.set(null);
+            activeTrades.clear();
             lastScanTime = null; // FIX: reset rescan timer for the new day
             lastResetDate = today;
         }
@@ -285,61 +309,46 @@ public class MomentumScheduler {
 
         // Mandatory EOD exit - same safety principle as every other
         // strategy this session, independently implemented here.
-        MomentumTrade active = activeTrade.get();
-        if (active != null && !now.isBefore(forceExitTime)) {
-            // FIX (confirmed serious bug found via direct user report:
-            // a position stuck ACTIVE forever with no exit order ever
-            // appearing at the broker). activeTrade was being cleared
-            // unconditionally here regardless of whether the exit
-            // below genuinely succeeded - a single transient failure
-            // (network blip, API error) would silently and permanently
-            // abandon the position, since the only reference needed to
-            // retry it was destroyed anyway. Now only clears if the
-            // exit genuinely succeeded - otherwise the next scheduled
-            // tick (30 seconds later) will correctly retry.
-            boolean exited = tradingService.exitTrade(active, "FORCE_EXIT_EOD");
-            if (exited) {
-                activeTrade.set(null);
-            } else {
-                log.warn("[MOMENTUM-SCHEDULER] EOD force-exit failed for {} - keeping it " +
-                        "active so the next tick retries (see MOMENTUM-TRADE log above for " +
-                        "the specific failure reason)", active.getSymbol());
+        // CONCURRENT TRADES: now applied to EVERY open trade, each one
+        // independently. Same retry rule as before - a trade is only
+        // removed if its exit genuinely succeeded; a failed exit stays
+        // tracked so the next tick (30 seconds later) retries it.
+        if (!activeTrades.isEmpty() && !now.isBefore(forceExitTime)) {
+            for (MomentumTrade active : new java.util.ArrayList<>(activeTrades.values())) {
+                boolean exited = tradingService.exitTrade(active, "FORCE_EXIT_EOD");
+                if (exited) {
+                    activeTrades.remove(active.getSymbol());
+                } else {
+                    log.warn("[MOMENTUM-SCHEDULER] EOD force-exit failed for {} - keeping it " +
+                            "active so the next tick retries (see MOMENTUM-TRADE log above for " +
+                            "the specific failure reason)", active.getSymbol());
+                }
             }
             return;
         }
 
-        // If a trade is currently open, first reconcile against the
-        // REAL broker position (FIX: this safety net was built but
-        // never actually wired in - now genuinely checked every cycle,
-        // same "broker is truth" principle as Swing's own reconciliation).
-        // If reconciliation finds it was closed externally, treat it
-        // the same as a normal close - fall through to see if another
-        // trade can be taken today.
-        if (active != null) {
+        // For EACH open trade: first reconcile against the REAL broker
+        // position ("broker is truth" - same check as before, now per
+        // trade), then monitor it (trailing stop / SL / target). A trade
+        // closed externally or by its own exit is removed; a still-open
+        // trade keeps its refreshed object (fixes the stale-reference
+        // "target reached but profit not booked" bug, same as before).
+        // CONCURRENT TRADES: unlike before, an open trade NO LONGER
+        // returns early here - scanning for the next entry continues
+        // below in the same tick, so a second trade can be taken while
+        // the first is still running.
+        for (MomentumTrade active : new java.util.ArrayList<>(activeTrades.values())) {
             boolean genuinelyActive = tradingService.reconcileWithBroker(active);
             if (!genuinelyActive) {
-                activeTrade.set(null); // reconciliation already corrected the DB record
+                activeTrades.remove(active.getSymbol()); // reconciliation already corrected the DB record
+                continue;
             }
-        }
-
-        // If a trade is currently open, monitor it. If it just CLOSED
-        // (monitorActiveTrade returns null), fall through to see if
-        // the daily cap allows resuming monitoring for another trade -
-        // this is the core of the 2-trades-per-day enhancement.
-        active = activeTrade.get(); // re-read - reconciliation above may have cleared it
-        if (active != null) {
-            // FIX (root cause of "target reached but profit not
-            // booked"): monitorActiveTrade now returns the CURRENT
-            // trade object (refreshed if the trailing stop moved this
-            // tick) instead of a bare boolean - activeTrade.set() here
-            // is what keeps the scheduler's reference from going stale,
-            // which was the actual bug. A null return means closed.
             MomentumTrade updated = tradingService.monitorActiveTrade(active);
             if (updated != null) {
-                activeTrade.set(updated);
-                return;
+                activeTrades.put(active.getSymbol(), updated);
+            } else {
+                activeTrades.remove(active.getSymbol()); // closed
             }
-            activeTrade.set(null); // closed - fall through below
         }
 
         // Daily cap reached - nothing more to do today.
@@ -354,9 +363,9 @@ public class MomentumScheduler {
         // each scan should be added for monitoring. Stocks from
         // previous scans should no longer be monitored after a new
         // scan begins." Each rescan REPLACES todaysCandidates entirely.
-        // An active trade is never affected by this - the active-trade
-        // check above already returned early if one exists, so a
-        // rescan can only ever touch the WATCHLIST, never a live position.
+        // An open trade is never affected by this - a rescan only ever
+        // replaces the WATCHLIST (todaysCandidates); open trades live in
+        // activeTrades and are monitored above regardless of rescans.
         boolean dueForFirstScan = !selectionAttemptedToday.get() && !now.isBefore(selectionTime);
         boolean dueForRescan = selectionAttemptedToday.get() && lastScanTime != null &&
                 java.time.Duration.between(lastScanTime, java.time.LocalDateTime.now(IST))
@@ -481,7 +490,7 @@ public class MomentumScheduler {
                 try {
                     MomentumTrade trade = tradingService.enterBreakout(candidate,
                             result.consolidationHigh(), result.consolidationLow());
-                    activeTrade.set(trade);
+                    activeTrades.put(trade.getSymbol(), trade);
                     tradesToday.incrementAndGet();
                     tradedSymbolsToday.add(candidate.getSymbol());
                 } catch (Exception e) {
@@ -524,7 +533,7 @@ public class MomentumScheduler {
                         try {
                             MomentumTrade trade = tradingService.enterPullback(candidate,
                                     pb.level(), pb.dailyAtr(), pb.direction());
-                            activeTrade.set(trade);
+                            activeTrades.put(trade.getSymbol(), trade);
                             tradesToday.incrementAndGet();
                             tradedSymbolsToday.add(candidate.getSymbol());
                         } catch (Exception e) {

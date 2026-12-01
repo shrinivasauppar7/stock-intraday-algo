@@ -392,7 +392,15 @@ public class MomentumCandleService {
         try {
             Candle c = event.getCandle();
             String symbol = c.getTradingSymbol();
-            if (symbol == null || !trackedSymbols.contains(symbol)) return;
+            // FIX (gap found in pre-deploy review): buffer EVERY symbol's
+            // 5-min candles, not only the ones currently on the watchlist.
+            // Before, a stock added at a 15-min rescan started with an EMPTY
+            // buffer, and its "day high/low" was only the high/low SINCE it
+            // was added - so a breakout above that partial high was not a
+            // real day-high breakout. Buffers are tiny (max 20 candles per
+            // symbol) and reset daily. trackedSymbols is still maintained
+            // by the scheduler; only this buffering filter changed.
+            if (symbol == null) return;
             if (!"5minute".equals(c.getTimeframe())) return; // only need 5-min for this buffer
             if (c.getOpen() == null || c.getHigh() == null || c.getLow() == null
                     || c.getClose() == null || c.getCandleTime() == null) return;
