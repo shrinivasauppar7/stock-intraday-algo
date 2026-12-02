@@ -28,7 +28,7 @@ public class SwingRetestConfig {
     // ── Timing (IST) ──
     private LocalTime selectionTime = LocalTime.of(9, 25);   // same as Momentum's selection
     private LocalTime entryCutoffTime = LocalTime.of(14, 45); // no new entries after this
-    private LocalTime forceExitTime = LocalTime.of(15, 15);
+    private LocalTime forceExitTime = LocalTime.of(15, 10); // forced exit of any open trade
     private long rescanIntervalMinutes = 15;
 
     // ── Daily levels ──
@@ -48,11 +48,11 @@ public class SwingRetestConfig {
     private double rejectionCloseStrength = 0.5;  // close in the favourable half of the candle
 
     // ── Risk / exits ──
+    // Fixed stop-loss and fixed target only (same 1:1.5 risk-reward as Momentum):
+    // no partial booking, no breakeven move, no trailing. Exit = stop, target or forceExitTime.
     private double stopAtr = 0.3;                // stop = level -/+ 0.3 x 5-min ATR (or beyond the wick)
-    private double minRoomR = 1.5;               // next level must be >= 1.5R away
-    private double defaultTargetR = 2.0;         // target when no next level exists
-    private double partialAtR = 1.0;             // book half at 1R, stop to breakeven
-    private double trailAtr = 1.0;               // then trail 1 x 5-min ATR behind price
+    private double minRoomR = 1.5;               // next daily level must be >= 1.5R away (entry filter only)
+    private double targetR = 1.5;                // target = entry +/- 1.5 x risk, always
 
     private long orderPollIntervalMs = 3000;
     private int orderPollMaxAttempts = 10;

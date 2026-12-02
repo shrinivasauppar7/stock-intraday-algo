@@ -30,16 +30,16 @@ import java.util.Map;
  *  2. VWAP_SIDE         - LONG above VWAP, SHORT below.
  *  3. STRUCTURAL_RISK   - stop beyond the level (stopAtr x ATR) or beyond
  *                         the retest wick, whichever is further; risk > 0.
- *  4. ROOM_TO_TARGET    - next daily level >= minRoomR x risk away (it
- *                         becomes the target); no level beyond -> target
- *                         is defaultTargetR x risk.
+ *  4. ROOM_TO_TARGET    - target is ALWAYS targetR (1.5) x risk; if a daily
+ *                         level lies in the way it must be >= minRoomR x
+ *                         risk away, otherwise the trade is skipped.
  *  5. POSITION_SIZING   - 1% of capital / risk-per-share, capped by capital.
  *  6. MARGIN_CHECK      - Zerodha's real margin API.
  *  7. FRESH_PRICE_CHECK - re-fetched LTP has not reversed >= 30% of risk.
  *
- * MANAGEMENT (every scheduler tick): stop / target checks on live LTP;
- * at partialAtR x R book half and move the stop to breakeven; after that
- * trail the stop trailAtr x 5-min ATR behind price; force exit at 15:15.
+ * MANAGEMENT (every scheduler tick): fixed stop-loss and fixed target on
+ * live LTP, full quantity - no partial booking, no breakeven, no trailing.
+ * Any open trade is force-exited at forceExitTime (15:10).
  */
 @Service
 @Slf4j
@@ -112,12 +112,11 @@ public class SwingRetestTradingService {
             }
             gateStatus.record(symbol, "STRUCTURAL_RISK", true, String.format("Stop %.2f, risk %.2f/share", stop, risk));
 
-            // GATE 4: Room to the next daily level
-            double target;
+            // GATE 4: Fixed 1:targetR target, and no daily level in the way before it
+            double target = isLong ? entry + risk * config.getTargetR() : entry - risk * config.getTargetR();
             if (Double.isNaN(sig.nextLevelPrice())) {
-                target = isLong ? entry + risk * config.getDefaultTargetR() : entry - risk * config.getDefaultTargetR();
                 gateStatus.record(symbol, "ROOM_TO_TARGET", true, String.format(
-                        "No daily level beyond - target %.2f (%.1fR)", target, config.getDefaultTargetR()));
+                        "Target %.2f (1:%.1f), no daily level in the way", target, config.getTargetR()));
             } else {
                 double room = (isLong ? sig.nextLevelPrice() - entry : entry - sig.nextLevelPrice()) / risk;
                 if (room < config.getMinRoomR()) {
@@ -126,8 +125,9 @@ public class SwingRetestTradingService {
                     gateStatus.record(symbol, "ROOM_TO_TARGET", false, why);
                     throw new SwingRetestException(symbol + " - ROOM_TO_TARGET FAILED: " + why);
                 }
-                target = sig.nextLevelPrice();
-                gateStatus.record(symbol, "ROOM_TO_TARGET", true, String.format("Target = next level %.2f (%.2fR)", target, room));
+                gateStatus.record(symbol, "ROOM_TO_TARGET", true, String.format(
+                        "Target %.2f (1:%.1f), next level %.2f is %.2fR away", target, config.getTargetR(),
+                        sig.nextLevelPrice(), room));
             }
 
             // GATE 5: Position sizing
@@ -166,14 +166,12 @@ public class SwingRetestTradingService {
                 throw new SwingRetestException(symbol + " - entry order not confirmed filled (" + fill.status() + "), orderId=" + orderId);
             }
 
-            // Re-anchor on the real fill: same stop level; target keeps its R distance if it was R-based.
+            // Re-anchor on the real fill: same stop level, target = 1:targetR from the real entry.
             double realEntry = fill.avgPrice();
             double realRisk = isLong ? realEntry - stop : stop - realEntry;
             if (realRisk <= 0) realRisk = risk;
             double realStop = isLong ? realEntry - realRisk : realEntry + realRisk;
-            double realTarget = Double.isNaN(sig.nextLevelPrice())
-                    ? (isLong ? realEntry + realRisk * config.getDefaultTargetR() : realEntry - realRisk * config.getDefaultTargetR())
-                    : target;
+            double realTarget = isLong ? realEntry + realRisk * config.getTargetR() : realEntry - realRisk * config.getTargetR();
 
             positionRegistry.registerPosition(symbol, STRATEGY);
             SwingRetestTrade saved = repository.save(SwingRetestTrade.builder()
@@ -202,64 +200,21 @@ public class SwingRetestTradingService {
             double ltp = fetchLtp(t.getSymbol());
             if (ltp <= 0) return t;
             boolean isLong = "LONG".equals(t.getDirection());
-            double entry = t.getEntryPrice().doubleValue();
             double stop = t.getStopLoss().doubleValue();
             double target = t.getTarget().doubleValue();
-            double r0 = Math.abs(entry - t.getInitialStop().doubleValue());
 
+            // Fixed stop-loss and fixed target only - full quantity, nothing is moved.
             if (isLong ? ltp <= stop : ltp >= stop) {
-                String reason = !t.isPartialDone() ? "SL_HIT"
-                        : Math.abs(stop - entry) < 0.01 ? "BREAKEVEN_STOP" : "TRAIL_STOP";
-                return exitRemaining(t, reason) ? null : t;
+                return exitRemaining(t, "SL_HIT") ? null : t;
             }
             if (isLong ? ltp >= target : ltp <= target) {
                 return exitRemaining(t, "TARGET_HIT") ? null : t;
-            }
-
-            if (!t.isPartialDone() && r0 > 0
-                    && (isLong ? ltp >= entry + r0 * config.getPartialAtR() : ltp <= entry - r0 * config.getPartialAtR())) {
-                return bookPartial(t, entry);
-            }
-
-            if (t.isPartialDone()) {
-                double atr5 = signalService.currentAtr5m(t.getSymbol());
-                if (atr5 > 0) {
-                    double trail = isLong ? ltp - atr5 * config.getTrailAtr() : ltp + atr5 * config.getTrailAtr();
-                    if (isLong ? trail > stop : trail < stop) {
-                        repository.updateStop(t.getTradeId(), bd(trail));
-                        return t.toBuilder().stopLoss(bd(trail)).build();
-                    }
-                }
             }
             return t;
         } catch (KiteException | Exception e) {
             log.warn("[SWING-RETEST] Monitor failed for {} (retry next tick): {}", t.getSymbol(), e.getMessage());
             return t;
         }
-    }
-
-    private SwingRetestTrade bookPartial(SwingRetestTrade t, double entry) throws KiteException, java.io.IOException, org.json.JSONException {
-        boolean isLong = "LONG".equals(t.getDirection());
-        int half = t.getRemainingQty() / 2;
-        BigDecimal pnl = t.getRealizedPnl() == null ? BigDecimal.ZERO : t.getRealizedPnl();
-        int remaining = t.getRemainingQty();
-        if (half > 0) {
-            String orderId = placeMarketOrder(t.getSymbol(),
-                    isLong ? Constants.TRANSACTION_TYPE_SELL : Constants.TRANSACTION_TYPE_BUY, half);
-            Fill fill = pollForFill(orderId);
-            if (fill.rejected()) {
-                log.warn("[SWING-RETEST] Partial exit for {} {} - will retry next tick", t.getSymbol(), fill.status());
-                return t;
-            }
-            double px = fill.filled() ? fill.avgPrice() : fetchLtp(t.getSymbol());
-            pnl = pnl.add(bd((isLong ? px - entry : entry - px) * half));
-            remaining -= half;
-            log.info("[SWING-RETEST] PARTIAL: {} booked {} @ {} - stop to breakeven {}", t.getSymbol(), half, px, entry);
-        } else {
-            log.info("[SWING-RETEST] {} reached 1R with qty 1 - stop moved to breakeven {}", t.getSymbol(), entry);
-        }
-        repository.markPartial(t.getTradeId(), remaining, bd(entry), pnl);
-        return t.toBuilder().partialDone(true).remainingQty(remaining).stopLoss(bd(entry)).realizedPnl(pnl).build();
     }
 
     /** Exits the remaining quantity. Returns false only if the broker rejected the order (retried next tick). */

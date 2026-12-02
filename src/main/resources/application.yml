@@ -235,7 +235,7 @@ swing-retest:
   max-trades-per-day: 3            # one open at a time
   selection-time: "09:25"
   entry-cutoff-time: "14:45"
-  force-exit-time: "15:15"
+  force-exit-time: "15:10"         # forced exit of any open trade
   rescan-interval-minutes: 15
   # Major levels only: prev day high/low, prev week high/low, and daily
   # S/R zones with 3+ swing pivots (3 days each side) in the last 90 days.
@@ -250,14 +250,12 @@ swing-retest:
   max-retest-volume-multiple: 1.5
   stop-atr: 0.3
   min-room-r: 1.5
-  default-target-r: 2.0
-  partial-at-r: 1.0
-  trail-atr: 1.0
+  target-r: 1.5                    # fixed target = 1:1.5 (same as Momentum); fixed stop, no partial, no trailing
 
 # ================================
-# LEGACY: the manual-swing keys below no longer drive any trading (the
-# Manual/Auto Swing code was removed). ManualSwingConfig is kept only for
-# its scheduler thread beans, so these keys are harmless.
+# LEGACY: manual-swing. The old Manual/Auto Swing code is still in the
+# project; ManualSwingScheduler keeps monitoring any old CNC holding it
+# bought, but auto-trade-enabled is OFF so it buys nothing new.
 # ================================
 manual-swing:
   profit-target-pct: 5.0           # quick-exit threshold, see service docstring
@@ -294,7 +292,7 @@ manual-swing:
   #   top-sectors-to-evaluate — sector walking no longer exists at all
   #   min-promoter-holding-pct — Rule 4/fundamentals removed entirely
   #     earlier this revision (Yahoo Finance dependency also removed)
-  auto-trade-enabled: true
+  auto-trade-enabled: false        # OFF: old Auto Swing (CNC buy at 15:00) was replaced by swing-retest
   auto-trade-check-time: "15:00"
   auto-trade-capital: 10000
   backfill-target-days: 252
@@ -304,8 +302,105 @@ manual-swing:
   stock-weekly-min-pct: 15.0
   stock-monthly-over-weekly-margin-pct: 5.0
   stock-yearly-min-pct: 70.0  # REPURPOSED: was sector-level 60%, now the
-    # NEW stock-level yearly gate at 70%, added
+  # NEW stock-level yearly gate at 70%, added
   # per explicit instruction this revision
+
+# ================================
+# MOMENTUM STOCK OF THE DAY  (restored - missing from the 1-Dec yml)
+# ================================
+momentum-stock-of-day:
+  enabled: true
+  selection-time: "09:30"
+  top-sectors-count: 4
+  top-stocks-per-sector: 2
+  capital: 10000.0
+  min-consolidation-candles: 2
+  max-consolidation-candles: 8
+  candle-interval: "5minute"
+  max-candle-body-pct: 0.003
+  volatility-reject-multiple: 2.0
+  risk-reward-ratio: 1.5
+  max-trades-per-day: 2
+  trailing-stop-consolidation-range-multiple: 0.5
+  monitoring-interval-ms: 60000
+  force-exit-time: "15:00"
+  order-poll-interval-ms: 3000
+  order-poll-max-attempts: 10
+  pullback-enabled: true
+  pullback-log-only: false
+
+# ================================
+# DUAL ENTRY  (restored - missing from the 1-Dec yml)
+# ================================
+dual-entry-strategy:
+  enabled: true
+  capital: 20000
+
+# ================================
+# RALLY OF THE DAY (independent strategy, LIVE MIS orders)
+# One LONG + one SHORT trend-day pick from all Nifty 500 stocks.
+# Own tables, own threads, own capital (set from the dashboard after
+# the first start - "capital" below only seeds it). Skips any stock
+# another strategy holds. No 45-min time stop, no VWAP-close exit.
+# ================================
+rally-day:
+  enabled: true
+  capital: 10000
+  risk-pct: 0.5                    # % of capital risked per trade
+  market-open: "09:15"
+  pick-start-time: "10:00"         # picks lock from here
+  entry-cutoff-time: "14:30"       # no new entries after this
+  force-exit-time: "15:15"         # everything closed
+  selection-interval-minutes: 5
+  # Hard gates (all must pass)
+  min-turnover-cr: 20
+  min-price: 50
+  max-price: 10000
+  min-circuit-room-pct: 2
+  min-move-pct: 1.5
+  min-rvol: 2.5
+  min-time-above-vwap: 0.75
+  hold-open-atr: 0.3
+  hold-open-range-pct: 0.2         # or 20% of today's range, whichever is larger
+  min-range-position: 0.70
+  min-room-r: 3
+  room-est-risk-atr: 1.0
+  shortlist-size: 30
+  # Pick
+  min-pick-score: 60
+  min-pick-lead: 8
+  # Score weights (total 100)
+  weight-rvol: 15
+  weight-flow: 15
+  weight-staircase: 12
+  weight-pullback: 12
+  weight-rel-strength: 12
+  weight-news: 10
+  weight-ib-breakout: 8
+  weight-book: 8
+  weight-prior-day: 8
+  # Entry
+  max-entries-per-stock: 3
+  daily-loss-limit-r: 2
+  max-chase-atr: 1.0
+  stop-buffer-atr: 0.3
+  absorb-near-level-atr: 0.5
+  flow-min-minutes: 10
+  absorb-window-minutes: 10
+  absorb-min-minutes: 2
+  absorb-volume-multiple: 1.5
+  flip-delta-pct: 0.6
+  flip-lookback-minutes: 2
+  book-veto-ratio: 3
+  book-veto-persistence: 0.8
+  # Exits
+  breakeven-at-r: 1.5
+  partial-at-r: 2
+  partial-pct: 30
+  trail-buffer-atr: 0.1
+  # Orders
+  order-poll-interval-ms: 3000
+  order-poll-max-attempts: 10
 
 # ================================
 # HERO OR ZERO — MONTHLY EXPIRY OPTIONS STRATEGY
@@ -331,7 +426,7 @@ manual-swing:
 # directly. Verify both before trusting this with real capital.
 # ================================
 hero-zero:
-  enabled: ${HERO_ZERO_ENABLED:false}
+  enabled: ${HERO_ZERO_ENABLED:true}
   entry-time: "14:30"
   exit-time: "15:10"
   strike-selection-start-time: "14:25"

@@ -120,7 +120,7 @@ public class DualEntryScheduler {
         }
     }
 
-    @Scheduled(fixedRate = 30000)
+    @Scheduled(fixedRate = 30000, scheduler = "dualEntryTaskScheduler")
     public void tick() {
         if (!config.isEnabled()) return;
         if (!tickLock.tryLock()) return;

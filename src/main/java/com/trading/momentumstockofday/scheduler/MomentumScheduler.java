@@ -208,7 +208,7 @@ public class MomentumScheduler {
      *  rather than blocking the scheduler thread. The event-driven
      *  path (or the next 30-second cycle) is already doing the same
      *  work, so nothing is lost by skipping. */
-    @Scheduled(fixedRate = 30000)
+    @Scheduled(fixedRate = 30000, scheduler = "momentumTaskScheduler")
     public void tick() {
         if (!config.isEnabled()) return;
         if (!tickLock.tryLock()) {

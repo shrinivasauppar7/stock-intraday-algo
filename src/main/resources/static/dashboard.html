@@ -164,6 +164,7 @@
     <div class="tab" onclick="switchTab('heatmap',this); hmLoad();" id="tab-heatmap">Heatmap 🔥</div>
     <div class="tab" onclick="switchTab('momentum',this); mtLoad();" id="tab-momentum">Momentum 🚀</div>
     <div class="tab" onclick="switchTab('dualentry',this); deLoad();" id="tab-dualentry">Dual Entry ⚡</div>
+    <div class="tab" onclick="switchTab('rally',this); raLoad();" id="tab-rally">Rally of the Day 🏆</div>
 </div>
 
 <!-- OVERVIEW -->
@@ -266,11 +267,21 @@
                        style="width:90px;padding:4px 6px;background:#0d1117;border:1px solid var(--border);border-radius:5px;color:var(--text);font-size:12px">
                 <button class="btn" style="padding:4px 10px;font-size:11px" onclick="saveStrategyCapital('swing')">Save</button>
             </div>
+            <div class="ir" style="margin:8px 0 4px">
+                <span class="il">Rally of the Day Capital</span>
+                <span class="iv" id="cap-rally-avail">—</span>
+            </div>
+            <div style="display:flex;gap:5px">
+                <input type="number" id="cap-rally-input" placeholder="₹"
+                       style="width:90px;padding:4px 6px;background:#0d1117;border:1px solid var(--border);border-radius:5px;color:var(--text);font-size:12px">
+                <button class="btn" style="padding:4px 10px;font-size:11px" onclick="saveStrategyCapital('rally')">Save</button>
+            </div>
             <div id="cap-ai-status" class="sub" style="margin-top:4px;min-height:14px"></div>
             <div id="cap-news-status" class="sub" style="min-height:14px"></div>
             <div id="cap-momentum-status" class="sub" style="min-height:14px"></div>
             <div id="cap-dualentry-status" class="sub" style="min-height:14px"></div>
             <div id="cap-swing-status" class="sub" style="min-height:14px"></div>
+            <div id="cap-rally-status" class="sub" style="min-height:14px"></div>
         </div>
     </div>
 </div>
@@ -369,6 +380,78 @@
         </div>
         <div id="sw-cards" class="mtx-grid"></div>
         <div class="sub mtx-stale" id="sw-stale"></div>
+    </div>
+</div>
+
+<!-- RALLY OF THE DAY TAB - independent strategy, reads only /api/rally-day/* -->
+<div id="tc-rally" class="tc">
+    <style>
+        .ra-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:14px}
+        .ra-side{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px}
+        .ra-side h4{margin:0 0 8px;font-size:13px;display:flex;align-items:center;gap:8px}
+        .ra-pick{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+        .ra-pick.locked{border-color:rgba(210,153,34,.7)}
+        .ra-pick.trading{border-color:rgba(88,166,255,.8)}
+        .ra-pick-sym{font-size:18px;font-weight:700}
+        .ra-note{font-size:12px;color:var(--muted);line-height:1.45;margin-top:4px}
+        .ra-score{font-weight:700;font-variant-numeric:tabular-nums}
+        .ra-rank{display:grid;grid-template-columns:18px 1fr 64px 52px 46px;gap:6px;align-items:center;font-size:12px;
+            padding:7px 4px;border-top:1px solid var(--border);cursor:pointer}
+        .ra-rank .n{color:var(--muted)} .ra-rank .v{text-align:right;font-variant-numeric:tabular-nums}
+        .ra-rank-detail{display:none;padding:4px 4px 10px;border-top:none}
+        .ra-rank-detail.open{display:block}
+        .ra-part{display:grid;grid-template-columns:120px 44px 1fr;gap:6px;font-size:12px;padding:2px 0}
+        .ra-part .r{color:var(--muted);overflow-wrap:anywhere}
+        .ra-feed{font-size:11px;color:var(--muted);line-height:1.6}
+        #tc-rally .mtx-gate{grid-template-columns:16px 150px 1fr}
+        @media (max-width:720px){ .ra-sides{grid-template-columns:1fr} #tc-rally .mtx-gate{grid-template-columns:16px 120px 1fr} .ra-rank{grid-template-columns:18px 1fr 58px 46px 40px} }
+    </style>
+    <div class="mtx-head">
+        <div>
+            <div class="mtx-title">🏆 Rally of the Day <span class="dex-badge" id="ra-status-badge">—</span></div>
+            <div class="sub mtx-subtitle">Intraday (MIS) · scans all Nifty 500 stocks · picks the one stock trending all day
+                on each side (one LONG, one SHORT) · 12 hard gates, then a 100-point score · picks lock from
+                <span id="ra-pick-start">10:00</span> · buys pullbacks only after absorption + delta flip ·
+                stop to breakeven at +1.5R, books 30% at +2R, trails the rest on 15-min bars · no new entries after
+                <span id="ra-cutoff">14:30</span> · exit by <span id="ra-exit">15:15</span></div>
+        </div>
+        <div class="mtx-updated sub" id="ra-updated"></div>
+    </div>
+
+    <div class="mtx-kpis dex-kpis">
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Long pick</div><div class="mtx-kpi-val mtx-green" id="ra-kpi-long">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Short pick</div><div class="mtx-kpi-val mtx-red" id="ra-kpi-short">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Trades today</div><div class="mtx-kpi-val" id="ra-kpi-trades">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Realised R</div><div class="mtx-kpi-val" id="ra-kpi-r">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Capital</div><div class="mtx-kpi-val" id="ra-kpi-capital">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Realised P&amp;L</div><div class="mtx-kpi-val" id="ra-kpi-pnl">—</div></div>
+    </div>
+
+    <div class="card mtx-card" id="ra-trade-card" style="display:none">
+        <div class="ct">📈 Today's trades</div>
+        <div id="ra-trade-body" class="mtx-trades"></div>
+    </div>
+
+    <div class="ra-sides">
+        <div class="ra-side" id="ra-side-long"></div>
+        <div class="ra-side" id="ra-side-short"></div>
+    </div>
+
+    <div class="card mtx-card">
+        <div class="ct">How a stock becomes the Rally of the Day</div>
+        <div class="sub mtx-help">
+            <b>Hard gates (all 12 must pass):</b> tradeable intraday · liquid (≥ ₹20 Cr a day) · price ₹50–10,000 ·
+            &gt; 2% from the circuit · moved ≥ 1.5% · ≥ 2.5× normal volume for the time of day · above VWAP (below for a short)
+            for ≥ 75% of the day · has not gone back below its open · in the top 30% of the day's range · 5-min EMA20 above EMA50 ·
+            ≥ 3R room to the 20-day / 52-week high or circuit · not held by any other strategy.
+            <br><b>Score (100):</b> volume 15 · order flow 15 · 15-min staircase 12 · shallow pullbacks 12 · strength vs Nifty 12 ·
+            news 10 · first-hour breakout 8 · order book 8 · yesterday's setup 8. The leader is locked once it scores ≥ 60 and
+            leads the next stock by ≥ 8 points.
+            <br><b>Entry:</b> a pullback to VWAP, the 5-min EMA20, the first-hour high or a fresh order block, where heavy selling
+            is absorbed and buyers then take control — plus no chasing, room ≥ 3R, an order-book veto check, size by 0.5% risk,
+            a real margin check and a fresh-price check. Up to 3 entries per stock; stops for the day at −2R.
+        </div>
+        <div class="ra-feed" id="ra-feed"></div>
     </div>
 </div>
 
@@ -1257,7 +1340,7 @@
     }
 
     function render() {
-        renderHdr(); renderOv(); renderCapital(); loadMomentumCapital(); loadStrategyCapital('dualentry'); loadStrategyCapital('swing');
+        renderHdr(); renderOv(); renderCapital(); loadMomentumCapital(); loadStrategyCapital('dualentry'); loadStrategyCapital('swing'); loadStrategyCapital('rally');
         renderSectors(); renderNews(); renderAI();
     }
 
@@ -1348,10 +1431,12 @@
     // Dual Entry and Swing capital - same model and same UI behaviour as
     // Momentum's (own single-row table each, GET/POST {capital}).
     const STRATEGY_CAPITAL = {
-        dualentry: { url: '/api/dashboard/dual-entry/capital', avail: 'cap-dualentry-avail',
+        dualentry: { url: '/api/dashboard/dual-entry/capital', avail: 'cap-dualentry-avail', tab: 'tc-dualentry',
                      input: 'cap-dualentry-input', status: 'cap-dualentry-status', reload: () => typeof deLoad === 'function' && deLoad() },
-        swing:     { url: '/api/swing-retest/capital', avail: 'cap-swing-avail',
-                     input: 'cap-swing-input', status: 'cap-swing-status', reload: () => typeof swLoad === 'function' && swLoad() }
+        swing:     { url: '/api/swing-retest/capital', avail: 'cap-swing-avail', tab: 'tc-swing',
+                     input: 'cap-swing-input', status: 'cap-swing-status', reload: () => typeof swLoad === 'function' && swLoad() },
+        rally:     { url: '/api/rally-day/capital', avail: 'cap-rally-avail', tab: 'tc-rally',
+                     input: 'cap-rally-input', status: 'cap-rally-status', reload: () => typeof raLoad === 'function' && raLoad() }
     };
 
     async function loadStrategyCapital(key) {
@@ -1383,7 +1468,7 @@
                 status.style.color = 'var(--green)';
                 input.value = '';
                 await loadStrategyCapital(key);
-                const tab = q(key === 'swing' ? 'tc-swing' : 'tc-dualentry');
+                const tab = q(c.tab);
                 if (tab && tab.classList.contains('active')) c.reload();
             } else {
                 status.textContent = data.error || 'Save failed';
@@ -2163,6 +2248,159 @@
         }
     });
     setInterval(() => { const el = q('tc-swing'); if (el && el.classList.contains('active')) swLoad(); }, 30000);
+
+    // ═══════════════════════════════════════════════════════════════════
+    // RALLY OF THE DAY TAB - own ra* names, reads only /api/rally-day/*;
+    // shares only CSS with other tabs.
+    // ═══════════════════════════════════════════════════════════════════
+    const RA_API = '/api/rally-day';
+    const raOpen = new Set();
+    const raEsc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    const raRs = v => v === null || v === undefined || isNaN(v) ? '—' : '₹' + Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+    const raSigned = (v, unit) => v === null || v === undefined ? '—' : (v >= 0 ? '+' : '−') + (unit === 'R' ? Math.abs(v).toFixed(2) + 'R' : raRs(Math.abs(v)));
+    const raTime = iso => !iso ? '—' : new Date(iso).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
+    const raGate = g => `<div class="mtx-gate"><span class="mtx-ic ${g.pass ? 'pass' : 'fail'}">${g.pass ? '✓' : '✗'}</span>
+        <span>${raEsc(g.name)}</span><span class="r">${raEsc(g.reason)}</span></div>`;
+    const RA_EXIT = { SL_HIT: 'Stop-loss hit', BREAKEVEN_STOP: 'Breakeven stop', TRAIL_STOP: 'Trailing stop',
+        EOD_EXIT: 'End-of-day exit (15:15)', BROKER_SQUAREOFF_PRIOR_DAY: 'Closed in records only (broker auto square-off)' };
+    const raExitText = r => { if (!r) return '—'; const base = r.replace(/_POSITION_ALREADY_CLOSED$/, '');
+        return (RA_EXIT[base] || base) + (base !== r ? ' — position was already closed at the broker (no order sent)' : ''); };
+
+    async function raLoad() {
+        try {
+            const [sRes, tRes] = await Promise.all([fetch(RA_API + '/status'), fetch(RA_API + '/trades/today')]);
+            if (!sRes.ok) throw new Error('status ' + sRes.status);
+            const st = await sRes.json(), trades = tRes.ok ? await tRes.json() : [];
+            const badge = q('ra-status-badge');
+            badge.textContent = st.enabled ? 'LIVE' : 'DISABLED';
+            badge.className = 'dex-badge ' + (st.enabled ? 'live' : 'off');
+            q('ra-pick-start').textContent = st.pickStart || '10:00';
+            q('ra-cutoff').textContent = st.entryCutoff || '14:30';
+            q('ra-exit').textContent = st.forceExit || '15:15';
+            q('ra-kpi-long').textContent = st.long?.pick?.symbol || '—';
+            q('ra-kpi-short').textContent = st.short?.pick?.symbol || '—';
+            const t = st.today || {};
+            q('ra-kpi-trades').textContent = `${t.trades ?? 0}` + (t.closed ? ` · ${t.wins ?? 0}W/${t.closed - (t.wins ?? 0)}L` : '');
+            const rEl = q('ra-kpi-r');
+            rEl.textContent = t.closed ? raSigned(t.realizedR, 'R') : '—';
+            rEl.className = 'mtx-kpi-val ' + (!t.closed ? '' : t.realizedR >= 0 ? 'mtx-green' : 'mtx-red');
+            q('ra-kpi-capital').textContent = raRs(st.capital);
+            const pEl = q('ra-kpi-pnl');
+            const anyPnl = (t.trades ?? 0) > 0 && t.realizedPnl !== null;
+            pEl.textContent = anyPnl ? raSigned(t.realizedPnl) : '—';
+            pEl.className = 'mtx-kpi-val ' + (!anyPnl ? '' : t.realizedPnl >= 0 ? 'mtx-green' : 'mtx-red');
+
+            raRenderTrades(Array.isArray(trades) ? trades : []);
+            raRenderSide('long', st.long || {}, st);
+            raRenderSide('short', st.short || {}, st);
+            const f = st.feed || {};
+            q('ra-feed').innerHTML = `Data: ${f.quotes ?? 0} of ${f.universe ?? 0} stocks quoted (last ${raTime(f.lastQuoteAt)}) ·
+                ${f.baselines ?? 0} daily histories loaded · last selection ${raTime(f.lastSelectionAt)} (${f.shortlist ?? 0} shortlisted) ·
+                engine tick ${raTime(f.lastTickAt)}${f.lastError ? ` · <span class="mtx-red">Error: ${raEsc(f.lastError)}</span>` : ''}`;
+            q('ra-updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-IN',
+                { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        } catch (e) {
+            q('ra-updated').textContent = 'Load failed: ' + e.message;
+        }
+    }
+
+    function raRenderTrades(list) {
+        const card = q('ra-trade-card');
+        if (list.length === 0) { card.style.display = 'none'; return; }
+        card.style.display = 'block';
+        q('ra-trade-body').innerHTML = list.map(t => {
+            const act = t.status === 'ACTIVE';
+            const p = act ? (t.unrealizedPnl ?? null) : t.realizedPnl;
+            const state = act ? (t.partialDone ? 'OPEN · 30% BOOKED · TRAILING' : t.breakevenDone ? 'OPEN · STOP AT BREAKEVEN' : 'OPEN') : 'CLOSED';
+            return `<div class="mtx-trade ${act ? 'active' : ''}">
+                <div class="mtx-sym-top" style="margin:0">
+                    <span class="mtx-sym-name">${raEsc(t.symbol)}</span>
+                    <span class="mtx-dir ${t.side === 'LONG' ? 'long' : 'short'}">${raEsc(t.side)}</span>
+                    <span class="mtx-pill ${act ? 'active' : ''}" style="margin-left:auto">${state}</span>
+                </div>
+                <div class="sub" style="margin-top:4px">Entry #${raEsc(t.entryNo)} at ${raEsc(t.level)} ${raRs(t.levelPrice)} · score ${raEsc(t.score)} · ${raTime(t.entryTime)}</div>
+                <div class="mtx-trade-grid">
+                    <div><div class="sub">Entry</div>${raRs(t.entryPrice)}</div>
+                    <div><div class="sub">${t.stopLoss !== t.initialStop ? 'Stop (moved)' : 'Stop-loss'}</div>${raRs(t.stopLoss)}</div>
+                    <div><div class="sub">Qty</div>${act ? `${raEsc(t.remainingQty)} of ${raEsc(t.quantity)}` : raEsc(t.quantity)}</div>
+                    ${act ? `<div><div class="sub">LTP</div>${raRs(t.ltp)}</div><div><div class="sub">Now</div>${raSigned(t.openR, 'R')}</div>`
+                          : `<div><div class="sub">Exit</div>${raRs(t.exitPrice)}</div><div><div class="sub">Result</div>${raSigned(t.rMultiple, 'R')}</div>`}
+                    <div><div class="sub">${act ? 'Open P&amp;L' : 'P&amp;L'}</div><span class="${(p ?? 0) >= 0 ? 'mtx-green' : 'mtx-red'}">${raSigned(p)}</span></div>
+                </div>
+                ${act ? (t.realizedPnl ? `<div class="sub" style="margin-top:6px">Booked so far ${raSigned(t.realizedPnl)}</div>` : '')
+                      : `<div class="sub" style="margin-top:6px">${raEsc(raExitText(t.exitReason))} · ${raTime(t.exitTime)}</div>`}
+            </div>`;
+        }).join('');
+    }
+
+    function raRenderSide(key, s, st) {
+        const isLong = key === 'long';
+        const pick = s.pick, trade = s.activeTrade, eg = s.entryGates;
+        const ranking = s.ranking || [];
+        let head = `<h4><span class="mtx-dir ${isLong ? 'long' : 'short'}">${isLong ? 'LONG' : 'SHORT'}</span> ${isLong ? 'Strongest rally' : 'Strongest fall'}</h4>`;
+        let pickHtml;
+        if (pick) {
+            pickHtml = `<div class="ra-pick ${trade ? 'trading' : 'locked'}">
+                <div style="display:flex;align-items:baseline;gap:8px"><span class="ra-pick-sym">${raEsc(pick.symbol)}</span>
+                <span class="ra-score" style="color:${scoreColor(pick.score)}">${raEsc(pick.score)}</span>
+                <span class="sub" style="margin-left:auto">locked ${raTime(pick.lockedAt)}</span></div>
+                <div class="ra-note">${raEsc(pick.reason)}</div>
+                <div class="ra-note">${trade ? `<b class="mtx-blue">In a trade</b> — entry ${raRs(trade.entryPrice)}, stop ${raRs(trade.stopLoss)}, now ${raSigned(trade.openR, 'R')}`
+                    : raEsc(s.note || 'Waiting for a pullback')}</div>
+            </div>`;
+        } else {
+            pickHtml = `<div class="ra-pick"><div class="ra-note">${raEsc(s.note || ('No stock locked yet. Picks lock from ' + (st.pickStart || '10:00')
+                + ' when the leader passes all 12 gates, scores ≥ ' + (st.minPickScore ?? 60) + ' and leads by ≥ ' + (st.minPickLead ?? 8) + ' points.'))}</div></div>`;
+        }
+        let egHtml = '';
+        if (eg && eg.gates && eg.gates.length) {
+            const allOk = eg.gates.every(g => g.pass);
+            egHtml = `<div class="mtx-detail" style="display:block;margin-top:0;border-top:none;padding-top:0">
+                <h5>Last entry check · ${raEsc(eg.symbol)} · ${raTime(eg.at)}</h5>
+                ${eg.gates.map(raGate).join('')}
+                ${allOk ? '<div class="mtx-block ok"><b>All entry checks passed</b> — order sent</div>' : ''}
+            </div>`;
+        }
+        const rows = ranking.map((a, i) => {
+            const id = key + ':' + a.symbol;
+            const open = raOpen.has(id);
+            const isPick = pick && pick.symbol === a.symbol;
+            const gatesPassed = (a.gates || []).filter(g => g.pass).length;
+            return `<div class="ra-rank" data-ra="${raEsc(id)}">
+                    <span class="n">${i + 1}</span>
+                    <span><b>${raEsc(a.symbol)}</b>${isPick ? ' 🏆' : ''}<div class="sub" style="font-size:10px">${a.allHardPass
+                        ? '<span class="mtx-green">All 12 gates pass</span>' : `<span class="mtx-red">${gatesPassed}/12 · fails ${raEsc((a.firstFailure || '').replace(/^H\d+ /, ''))}</span>`}</div></span>
+                    <span class="v ${a.movePct >= 0 ? 'mtx-green' : 'mtx-red'}">${a.movePct >= 0 ? '+' : ''}${raEsc(a.movePct)}%</span>
+                    <span class="v">${raEsc(a.rvol)}×</span>
+                    <span class="v ra-score" style="color:${scoreColor(a.score)}">${raEsc(a.score)}</span>
+                </div>
+                <div class="ra-rank-detail ${open ? 'open' : ''}">
+                    <div class="mtx-detail" style="display:block;margin-top:0">
+                        <h5>Hard gates</h5>${(a.gates || []).map(raGate).join('')}
+                        <h5>Score ${raEsc(a.score)} / 100</h5>
+                        ${(a.parts || []).map(p => `<div class="ra-part"><span>${raEsc(p.name)}</span>
+                            <span class="ra-score">${raEsc(p.points)}/${raEsc(p.weight)}</span><span class="r">${raEsc(p.reason)}</span></div>`).join('')}
+                    </div>
+                </div>`;
+        }).join('');
+        const rankHtml = `<div class="mtx-detail" style="display:block">
+            <h5>Top ${isLong ? 'gainers' : 'losers'} after the gates · tap for details</h5>
+            <div class="ra-rank" style="cursor:default;border-top:none;color:var(--muted);font-size:10px">
+                <span>#</span><span>Stock</span><span class="v">Move</span><span class="v">Volume</span><span class="v">Score</span></div>
+            ${rows || '<div class="sub" style="padding:8px 0">No stock passes the first 6 gates yet (selection runs every 5 minutes from the open).</div>'}
+        </div>`;
+        q('ra-side-' + key).innerHTML = head + pickHtml + egHtml + rankHtml;
+    }
+
+    document.addEventListener('click', e => {
+        const row = e.target.closest('#tc-rally .ra-rank[data-ra]');
+        if (!row) return;
+        const id = row.dataset.ra;
+        raOpen.has(id) ? raOpen.delete(id) : raOpen.add(id);
+        const det = row.nextElementSibling;
+        if (det) det.classList.toggle('open');
+    });
+    setInterval(() => { const el = q('tc-rally'); if (el && el.classList.contains('active')) raLoad(); }, 15000);
 
     // ===================================================================
     // HERO OR ZERO - completely independent module. Fetches ONLY from
