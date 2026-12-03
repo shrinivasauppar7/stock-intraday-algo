@@ -82,6 +82,11 @@ public class DualEntryCandleService {
         try {
             Candle c = event.getCandle();
             if (c == null || !"5minute".equals(c.getTimeframe())) return;
+            // Only finished candles. PartialCandleProcessor publishes the still-forming candle
+            // (complete=false) every 5 seconds on this same event; storing those snapshots as
+            // candles filled the 80-candle buffer with ~12 copies per real candle, hiding the
+            // day's order blocks and putting swing targets next to price (R near 0 / negative).
+            if (!c.isComplete()) return;
             String symbol = c.getTradingSymbol();
             if (symbol == null || c.getOpen() == null || c.getHigh() == null || c.getLow() == null
                     || c.getClose() == null || c.getCandleTime() == null) return;
