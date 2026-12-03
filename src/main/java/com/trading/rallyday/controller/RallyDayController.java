@@ -83,6 +83,7 @@ public class RallyDayController {
         out.put("forceExit", cfg.getForceExitTime().toString());
         out.put("maxEntriesPerStock", cfg.getMaxEntriesPerStock());
         out.put("dailyLossLimitR", cfg.getDailyLossLimitR());
+        out.put("targetR", cfg.getTargetR());
         out.put("minPickScore", cfg.getMinPickScore());
         out.put("minPickLead", cfg.getMinPickLead());
 
@@ -190,6 +191,7 @@ public class RallyDayController {
         m.put("entryPrice", num(t.entryPrice));
         m.put("initialStop", num(t.initialStop));
         m.put("stopLoss", num(t.stopLoss));
+        m.put("target", num(trading.targetOf(t)));
         m.put("quantity", t.quantity);
         m.put("remainingQty", t.remainingQty);
         m.put("breakevenDone", t.breakevenDone);

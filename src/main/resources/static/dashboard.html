@@ -412,7 +412,7 @@
             <div class="sub mtx-subtitle">Intraday (MIS) · scans all Nifty 500 stocks · picks the one stock trending all day
                 on each side (one LONG, one SHORT) · 12 hard gates, then a 100-point score · picks lock from
                 <span id="ra-pick-start">10:00</span> · buys pullbacks only after absorption + delta flip ·
-                stop to breakeven at +1.5R, books 30% at +2R, trails the rest on 15-min bars · no new entries after
+                fixed stop-loss and a fixed 1:<span id="ra-target-r">1.5</span> target on the full quantity (no trailing) · no new entries after
                 <span id="ra-cutoff">14:30</span> · exit by <span id="ra-exit">15:15</span></div>
         </div>
         <div class="mtx-updated sub" id="ra-updated"></div>
@@ -450,6 +450,8 @@
             <br><b>Entry:</b> a pullback to VWAP, the 5-min EMA20, the first-hour high or a fresh order block, where heavy selling
             is absorbed and buyers then take control — plus no chasing, room ≥ 3R, an order-book veto check, size by 0.5% risk,
             a real margin check and a fresh-price check. Up to 3 entries per stock; stops for the day at −2R.
+            <br><b>Exit:</b> only the stop-loss (below the pullback low) or the fixed target (entry + 1.5 × risk), on the full
+            quantity, or the forced exit at the end of the day. The stop is never moved and nothing is booked early.
         </div>
         <div class="ra-feed" id="ra-feed"></div>
     </div>
@@ -2261,7 +2263,7 @@
     const raTime = iso => !iso ? '—' : new Date(iso).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
     const raGate = g => `<div class="mtx-gate"><span class="mtx-ic ${g.pass ? 'pass' : 'fail'}">${g.pass ? '✓' : '✗'}</span>
         <span>${raEsc(g.name)}</span><span class="r">${raEsc(g.reason)}</span></div>`;
-    const RA_EXIT = { SL_HIT: 'Stop-loss hit', BREAKEVEN_STOP: 'Breakeven stop', TRAIL_STOP: 'Trailing stop',
+    const RA_EXIT = { SL_HIT: 'Stop-loss hit', TARGET_HIT: 'Target hit', BREAKEVEN_STOP: 'Breakeven stop', TRAIL_STOP: 'Trailing stop',
         EOD_EXIT: 'End-of-day exit (15:15)', BROKER_SQUAREOFF_PRIOR_DAY: 'Closed in records only (broker auto square-off)' };
     const raExitText = r => { if (!r) return '—'; const base = r.replace(/_POSITION_ALREADY_CLOSED$/, '');
         return (RA_EXIT[base] || base) + (base !== r ? ' — position was already closed at the broker (no order sent)' : ''); };
@@ -2277,6 +2279,7 @@
             q('ra-pick-start').textContent = st.pickStart || '10:00';
             q('ra-cutoff').textContent = st.entryCutoff || '14:30';
             q('ra-exit').textContent = st.forceExit || '15:15';
+            q('ra-target-r').textContent = st.targetR ?? 1.5;
             q('ra-kpi-long').textContent = st.long?.pick?.symbol || '—';
             q('ra-kpi-short').textContent = st.short?.pick?.symbol || '—';
             const t = st.today || {};
@@ -2311,7 +2314,7 @@
         q('ra-trade-body').innerHTML = list.map(t => {
             const act = t.status === 'ACTIVE';
             const p = act ? (t.unrealizedPnl ?? null) : t.realizedPnl;
-            const state = act ? (t.partialDone ? 'OPEN · 30% BOOKED · TRAILING' : t.breakevenDone ? 'OPEN · STOP AT BREAKEVEN' : 'OPEN') : 'CLOSED';
+            const state = act ? 'OPEN' : 'CLOSED';
             return `<div class="mtx-trade ${act ? 'active' : ''}">
                 <div class="mtx-sym-top" style="margin:0">
                     <span class="mtx-sym-name">${raEsc(t.symbol)}</span>
@@ -2321,7 +2324,8 @@
                 <div class="sub" style="margin-top:4px">Entry #${raEsc(t.entryNo)} at ${raEsc(t.level)} ${raRs(t.levelPrice)} · score ${raEsc(t.score)} · ${raTime(t.entryTime)}</div>
                 <div class="mtx-trade-grid">
                     <div><div class="sub">Entry</div>${raRs(t.entryPrice)}</div>
-                    <div><div class="sub">${t.stopLoss !== t.initialStop ? 'Stop (moved)' : 'Stop-loss'}</div>${raRs(t.stopLoss)}</div>
+                    <div><div class="sub">Stop-loss</div>${raRs(t.stopLoss)}</div>
+                    <div><div class="sub">Target</div>${raRs(t.target)}</div>
                     <div><div class="sub">Qty</div>${act ? `${raEsc(t.remainingQty)} of ${raEsc(t.quantity)}` : raEsc(t.quantity)}</div>
                     ${act ? `<div><div class="sub">LTP</div>${raRs(t.ltp)}</div><div><div class="sub">Now</div>${raSigned(t.openR, 'R')}</div>`
                           : `<div><div class="sub">Exit</div>${raRs(t.exitPrice)}</div><div><div class="sub">Result</div>${raSigned(t.rMultiple, 'R')}</div>`}

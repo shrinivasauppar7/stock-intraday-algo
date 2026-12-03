@@ -393,11 +393,8 @@ rally-day:
   flip-lookback-minutes: 2
   book-veto-ratio: 3
   book-veto-persistence: 0.8
-  # Exits
-  breakeven-at-r: 1.5
-  partial-at-r: 2
-  partial-pct: 30
-  trail-buffer-atr: 0.1
+  # Exits: fixed stop-loss and fixed target only (no breakeven, no partial, no trailing)
+  target-r: 1.5                    # target = entry +/- 1.5 x risk (same 1:1.5 as Swing and Momentum)
   # Orders
   order-poll-interval-ms: 3000
   order-poll-max-attempts: 10
