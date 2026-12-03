@@ -64,11 +64,8 @@ public class RallyDayConfig {
     private double bookVetoRatio = 3.0;         // E8: opposite side >= 3:1 ...
     private double bookVetoPersistence = 0.8;   // ... in >= 80% of samples, with delta also against
 
-    // ── Exits ──
-    private double breakevenAtR = 1.5;
-    private double partialAtR = 2.0;
-    private double partialPct = 30.0;
-    private double trailBufferAtr = 0.1;        // trail = last completed 15-min bar low/high -/+ buffer
+    // ── Exits ── fixed stop-loss and fixed target only (no breakeven, no partial, no trailing)
+    private double targetR = 1.5;               // target = entry +/- targetR x initial risk
 
     // ── Orders ──
     private long orderPollIntervalMs = 3000;
@@ -164,14 +161,8 @@ public class RallyDayConfig {
     public void setBookVetoRatio(double v) { bookVetoRatio = v; }
     public double getBookVetoPersistence() { return bookVetoPersistence; }
     public void setBookVetoPersistence(double v) { bookVetoPersistence = v; }
-    public double getBreakevenAtR() { return breakevenAtR; }
-    public void setBreakevenAtR(double v) { breakevenAtR = v; }
-    public double getPartialAtR() { return partialAtR; }
-    public void setPartialAtR(double v) { partialAtR = v; }
-    public double getPartialPct() { return partialPct; }
-    public void setPartialPct(double v) { partialPct = v; }
-    public double getTrailBufferAtr() { return trailBufferAtr; }
-    public void setTrailBufferAtr(double v) { trailBufferAtr = v; }
+    public double getTargetR() { return targetR; }
+    public void setTargetR(double v) { targetR = v; }
     public long getOrderPollIntervalMs() { return orderPollIntervalMs; }
     public void setOrderPollIntervalMs(long v) { orderPollIntervalMs = v; }
     public int getOrderPollMaxAttempts() { return orderPollMaxAttempts; }

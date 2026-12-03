@@ -53,8 +53,9 @@ import java.util.concurrent.ConcurrentHashMap;
  *   E10 Fresh price    - re-fetched price has not reversed >= 30% of the risk
  * (limits - 3 entries per stock, 14:30 cut-off, -2R daily stop - are checked by the scheduler)
  *
- * MANAGEMENT: stop -> at +1.5R stop to breakeven -> at +2R book 30% and trail
- * the rest behind the last completed 15-min bar -> forced exit at 15:15.
+ * MANAGEMENT: fixed stop-loss and fixed target (entry +/- targetR x risk) on the
+ * full quantity - nothing is moved, no partial booking, no trailing - and a
+ * forced exit at 15:15.
  */
 @Service
 public class RallyTradingService {
@@ -320,7 +321,14 @@ public class RallyTradingService {
 
     // ── Management ──────────────────────────────────────────────────
 
-    /** Manages one open trade. Returns true if it is now fully closed. */
+    /** Target price of a trade: entry +/- targetR x the initial risk (derived, so no schema change). */
+    public double targetOf(RallyTrade t) {
+        double risk = Math.abs(t.entryPrice - t.initialStop);
+        double r = cfg.getTargetR() > 0 ? cfg.getTargetR() : 1.5;   // guard against a zero/negative yml value
+        return t.isLong() ? t.entryPrice + risk * r : t.entryPrice - risk * r;
+    }
+
+    /** Manages one open trade: fixed stop-loss or fixed target only. Returns true if it is now fully closed. */
     public boolean manage(RallyTrade t) {
         try {
             QuoteSnap q = data.liveQuote(t.symbol);
@@ -328,60 +336,17 @@ public class RallyTradingService {
             boolean isLong = t.isLong();
             double ltp = q.ltp();
             if (isLong ? ltp <= t.stopLoss : ltp >= t.stopLoss) {
-                String reason = !t.breakevenDone ? "SL_HIT" : !t.partialDone ? "BREAKEVEN_STOP" : "TRAIL_STOP";
-                return exitAll(t, reason);
+                return exitAll(t, "SL_HIT");
             }
-            double r = (isLong ? ltp - t.entryPrice : t.entryPrice - ltp) / t.initialRisk;
-            boolean changed = false;
-            if (!t.breakevenDone && r >= cfg.getBreakevenAtR()) {
-                t.stopLoss = isLong ? Math.max(t.stopLoss, t.entryPrice) : Math.min(t.stopLoss, t.entryPrice);
-                t.breakevenDone = true;
-                changed = true;
-                log.info("[RALLY-TRADE] {} +{}R - stop to breakeven {}", t.symbol, cfg.getBreakevenAtR(), t.stopLoss);
+            double target = targetOf(t);
+            if (isLong ? ltp >= target : ltp <= target) {
+                return exitAll(t, "TARGET_HIT");
             }
-            if (!t.partialDone && r >= cfg.getPartialAtR()) {
-                if (!bookPartial(t, ltp)) { if (changed) repo.updateManaged(t); return false; } // not filled - retry next tick
-                changed = true;
-            }
-            if (t.partialDone) {
-                double atr = RallyIndicators.atr(data.series(t.symbol), 14);
-                List<Bar> fifteen = RallyIndicators.fifteenMinute(data.today(t.symbol));
-                if (!fifteen.isEmpty() && atr > 0) {
-                    Bar last = fifteen.get(fifteen.size() - 1);
-                    double trail = isLong ? last.low() - cfg.getTrailBufferAtr() * atr : last.high() + cfg.getTrailBufferAtr() * atr;
-                    boolean better = isLong ? trail > t.stopLoss && trail < ltp : trail < t.stopLoss && trail > ltp;
-                    if (better) { t.stopLoss = trail; changed = true; }
-                }
-            }
-            if (changed) repo.updateManaged(t);
             return false;
         } catch (KiteException | Exception e) {
             log.warn("[RALLY-TRADE] Manage failed for {} (retry next tick): {}", t.symbol, e.getMessage());
             return false;
         }
-    }
-
-    private boolean bookPartial(RallyTrade t, double ltp) throws KiteException, java.io.IOException, org.json.JSONException {
-        boolean isLong = t.isLong();
-        int qty = (int) Math.floor(t.quantity * cfg.getPartialPct() / 100.0);
-        if (t.remainingQty >= 2) qty = Math.max(1, Math.min(qty, t.remainingQty - 1));
-        else qty = 0;
-        if (qty > 0) {
-            String id = placeMarket(t.symbol, isLong ? Constants.TRANSACTION_TYPE_SELL : Constants.TRANSACTION_TYPE_BUY, qty);
-            // From here on nothing may throw: the order exists, so state must be recorded.
-            Fill f = poll(id);
-            if (!f.filled() && !f.rejected()) f = cancelAndResolve(id);
-            if (!f.filled()) { log.warn("[RALLY-TRADE] Partial for {} not filled ({}): {} - retry next tick", t.symbol, f.status(), f.message()); return false; }
-            double px = f.avgPrice() > 0 ? f.avgPrice() : ltp;
-            int done = Math.min(f.qty() > 0 ? f.qty() : qty, t.remainingQty);
-            t.realizedPnl += (isLong ? px - t.entryPrice : t.entryPrice - px) * done;
-            t.remainingQty -= done;
-            log.info("[RALLY-TRADE] PARTIAL {}: booked {} @ {}", t.symbol, done, px);
-        }
-        t.partialDone = true;
-        t.stopLoss = isLong ? Math.max(t.stopLoss, t.entryPrice) : Math.min(t.stopLoss, t.entryPrice);
-        t.breakevenDone = true;
-        return true;
     }
 
     /** Exits the remaining quantity. False only if the broker rejected it (retried next tick). */

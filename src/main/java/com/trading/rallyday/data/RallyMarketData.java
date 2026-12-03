@@ -217,8 +217,12 @@ public class RallyMarketData {
         Long tok = token(symbol);
         if (tok == null) return List.of();
         try {
-            HistoricalData h = kite.getHistoricalData(Date.from(from.atZone(IST).toInstant()),
-                    Date.from(to.atZone(IST).toInstant()), String.valueOf(tok), interval, false, false);
+            // The Kite SDK formats these Dates as "yyyy-MM-dd HH:mm:ss" in the JVM's DEFAULT timezone
+            // (UTC on Railway) and Kite reads that text as IST. Building the Date in the default zone
+            // makes the formatted text equal to the intended IST wall-clock time on any server clock
+            // (before this, on a UTC server "until 15:10" was sent as "until 09:40").
+            HistoricalData h = kite.getHistoricalData(kiteDate(from), kiteDate(to), String.valueOf(tok),
+                    interval, false, false);
             return h == null || h.dataArrayList == null ? List.of() : h.dataArrayList;
         } catch (KiteException | Exception e) {
             log.debug("[RALLY-DATA] History {} {} failed: {}", symbol, interval, e.getMessage());
@@ -226,6 +230,11 @@ public class RallyMarketData {
         } finally {
             sleep(HIST_THROTTLE_MS);
         }
+    }
+
+    /** IST wall-clock time -> Date that the Kite SDK formats back to the same wall-clock text. */
+    static Date kiteDate(LocalDateTime istWallClock) {
+        return Date.from(istWallClock.atZone(ZoneId.systemDefault()).toInstant());
     }
 
     private static LocalDateTime parseTs(String ts) {
