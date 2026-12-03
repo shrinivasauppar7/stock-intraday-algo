@@ -249,20 +249,74 @@ public class DualEntryTradingService {
     public boolean exitTrade(DualEntryTrade trade, String reason) {
         boolean isLong = "LONG".equals(trade.getDirection());
         try {
+            // Broker-position check: never send an exit for shares that are no longer held
+            // (e.g. closed manually in Kite) - that order would open a REVERSE position.
+            int exitQty = trade.getQuantity();
+            Integer net = brokerNetMisQuantity(trade.getSymbol());   // null = positions not readable
+            if (net != null && net == 0) {
+                double px = safeLtp(trade.getSymbol(), trade.getStopLoss() != null
+                        ? trade.getStopLoss().doubleValue() : trade.getEntryPrice().doubleValue());
+                repository.markClosed(trade.getTradeId(), BigDecimal.valueOf(px).setScale(2, RoundingMode.HALF_UP),
+                        null, reason + "_ALREADY_CLOSED");
+                positionRegistry.releasePosition(trade.getSymbol(), "DUAL_ENTRY_STRATEGY");
+                log.warn("[DUAL-ENTRY-TRADE] {} has no open MIS position at the broker - closed in records " +
+                        "only, NO exit order sent ({}), recorded at LTP {}", trade.getSymbol(), reason, px);
+                return true;
+            }
+            if (net != null) {
+                int heldOurWay = isLong ? net : -net;
+                if (heldOurWay > 0 && heldOurWay < exitQty) {
+                    log.warn("[DUAL-ENTRY-TRADE] {} broker holds only {} of {} - exiting {} only",
+                            trade.getSymbol(), heldOurWay, exitQty, heldOurWay);
+                    exitQty = heldOurWay;
+                }
+            }
             String orderId = placeMarketOrder(trade.getSymbol(),
-                    isLong ? Constants.TRANSACTION_TYPE_SELL : Constants.TRANSACTION_TYPE_BUY, trade.getQuantity());
+                    isLong ? Constants.TRANSACTION_TYPE_SELL : Constants.TRANSACTION_TYPE_BUY, exitQty);
             FillResult fill = pollForFill(orderId);
             double exitPrice = fill.filled() ? fill.avgPrice() : fetchLtp(trade.getSymbol());
             repository.markClosed(trade.getTradeId(), BigDecimal.valueOf(exitPrice).setScale(2, RoundingMode.HALF_UP),
                     orderId, reason);
             positionRegistry.releasePosition(trade.getSymbol(), "DUAL_ENTRY_STRATEGY");
             log.info("[DUAL-ENTRY-TRADE] EXIT: {} qty={} reason={} exitPrice={}",
-                    trade.getSymbol(), trade.getQuantity(), reason, exitPrice);
+                    trade.getSymbol(), exitQty, reason, exitPrice);
             return true;
         } catch (KiteException | Exception e) {
             log.error("[DUAL-ENTRY-TRADE] Exit FAILED for {} ({}): {} - will retry next cycle",
                     trade.getSymbol(), reason, e.getMessage());
             return false;
+        }
+    }
+
+    /**
+     * Net MIS quantity the broker holds for this NSE symbol (positive = long, negative = short),
+     * or null if positions cannot be read - the exit then proceeds exactly as before.
+     */
+    private Integer brokerNetMisQuantity(String symbol) {
+        try {
+            Map<String, List<com.zerodhatech.models.Position>> positions = kiteConnect.getPositions();
+            if (positions == null || positions.get("net") == null) return null;
+            int net = 0;
+            for (com.zerodhatech.models.Position p : positions.get("net")) {
+                if (symbol.equals(p.tradingSymbol) && Constants.EXCHANGE_NSE.equals(p.exchange)
+                        && Constants.PRODUCT_MIS.equals(p.product)) {
+                    net += p.netQuantity;
+                }
+            }
+            return net;
+        } catch (KiteException | Exception e) {
+            log.warn("[DUAL-ENTRY-TRADE] Positions unavailable for {} - exiting the recorded quantity: {}",
+                    symbol, e.getMessage());
+            return null;
+        }
+    }
+
+    private double safeLtp(String symbol, double fallback) {
+        try {
+            double ltp = fetchLtp(symbol);
+            return ltp > 0 ? ltp : fallback;
+        } catch (KiteException | Exception e) {
+            return fallback;
         }
     }
 
