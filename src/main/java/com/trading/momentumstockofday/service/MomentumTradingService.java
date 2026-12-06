@@ -326,7 +326,11 @@ public class MomentumTradingService {
             double capital = capitalRepository.getCapital().doubleValue();
             double riskAmt = capital * 0.01; // 1% of allocated capital
             int riskBasedQty = (int) (riskAmt / riskPerShare);
-            int affordableQty = (int) (capital / entry);
+            // Position-value cap: capital x maxLeverage (MIS). Only the size cap grows - the
+            // money risked at the stop never exceeds riskAmt (1% of capital). maxLeverage 1.0
+            // = previous behaviour. Zerodha's real margin check below still runs on this qty.
+            double leverage = Math.max(1.0, config.getMaxLeverage());
+            int affordableQty = (int) (capital * leverage / entry);
             int qty = Math.min(riskBasedQty, affordableQty);
             if (qty <= 0) {
                 gateStatusService.record(symbol, "POSITION_SIZING", false, "Computed quantity is 0");
@@ -335,7 +339,9 @@ public class MomentumTradingService {
                         riskPerShare + " riskBasedQty=" + riskBasedQty + " affordableQty=" +
                         affordableQty + ")");
             }
-            gateStatusService.record(symbol, "POSITION_SIZING", true, "Quantity=" + qty);
+            gateStatusService.record(symbol, "POSITION_SIZING", true, String.format(
+                    "Quantity=%d (risk Rs.%.0f = %.2f%% of capital, position Rs.%.0f, %.1fx)",
+                    qty, qty * riskPerShare, qty * riskPerShare * 100 / capital, qty * entry, qty * entry / capital));
 
             BigDecimal estimatedCost = getRealMarginRequired(symbol, isLong ?
                     Constants.TRANSACTION_TYPE_BUY : Constants.TRANSACTION_TYPE_SELL, qty, entry);

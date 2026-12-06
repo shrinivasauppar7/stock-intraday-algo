@@ -60,7 +60,7 @@ public class KiteConnectConfig {
         if (!proxyEnabled) {
             // UNCHANGED from before this fix - exact same code path as
             // the original file when proxy is not configured/enabled.
-            KiteConnect kite = new KiteConnect(apiKey);
+            KiteConnect kite = new GuardedKiteConnect(apiKey);
             kite.setUserId(userId);
             return kite;
         }
@@ -70,7 +70,7 @@ public class KiteConnectConfig {
                     "configured (host='{}', port={}) - falling back to DIRECT connection. " +
                     "Order placement will likely fail with the IP-whitelist 403 until this " +
                     "is fixed.", proxyHost, proxyPort);
-            KiteConnect kite = new KiteConnect(apiKey);
+            KiteConnect kite = new GuardedKiteConnect(apiKey);
             kite.setUserId(userId);
             return kite;
         }
@@ -95,7 +95,7 @@ public class KiteConnectConfig {
 
         // VERIFIED: KiteConnect(String apiKey, Proxy proxy, boolean enableDebugLog)
         // constructor confirmed present in the SDK jar bytecode.
-        KiteConnect kite = new KiteConnect(apiKey, proxy, false);
+        KiteConnect kite = new GuardedKiteConnect(apiKey, proxy, false);
         kite.setUserId(userId);
         return kite;
     }

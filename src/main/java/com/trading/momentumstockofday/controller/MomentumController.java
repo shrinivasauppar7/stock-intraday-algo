@@ -1,5 +1,6 @@
 package com.trading.momentumstockofday.controller;
 
+import com.trading.config.IntradayChargesCalculator;
 import com.trading.momentumstockofday.domain.MomentumCandidate;
 import com.trading.momentumstockofday.repository.MomentumCapitalRepository;
 import com.trading.momentumstockofday.repository.MomentumTradeRepository;
@@ -22,12 +23,15 @@ public class MomentumController {
     private final MomentumScheduler scheduler;
     private final MomentumTradeRepository repository;
     private final MomentumCapitalRepository capitalRepository;
+    private final IntradayChargesCalculator chargesCalculator;   // display only - net P&L after charges
 
     public MomentumController(MomentumScheduler scheduler, MomentumTradeRepository repository,
-                              MomentumCapitalRepository capitalRepository) {
+                              MomentumCapitalRepository capitalRepository,
+                              IntradayChargesCalculator chargesCalculator) {
         this.scheduler = scheduler;
         this.repository = repository;
         this.capitalRepository = capitalRepository;
+        this.chargesCalculator = chargesCalculator;
     }
 
     /** Per explicit user request: capital allocated from the UI. */
@@ -82,7 +86,23 @@ public class MomentumController {
                 Map.entry("exitPrice", t.getExitPrice() != null ? t.getExitPrice() : ""),
                 Map.entry("exitReason", t.getExitReason() != null ? t.getExitReason() : ""),
                 Map.entry("trailingActive", t.isTrailingActive()),
-                Map.entry("currentTrailStop", t.getCurrentTrailStop() != null ? t.getCurrentTrailStop() : "")
+                Map.entry("currentTrailStop", t.getCurrentTrailStop() != null ? t.getCurrentTrailStop() : ""),
+                // Display only: gross P&L, estimated Zerodha charges and net P&L for a closed trade.
+                Map.entry("grossPnl", pnl(t)[0] == null ? "" : pnl(t)[0]),
+                Map.entry("charges", pnl(t)[1] == null ? "" : pnl(t)[1]),
+                Map.entry("netPnl", pnl(t)[2] == null ? "" : pnl(t)[2])
         )).toList();
+    }
+
+    /** {gross, charges, net} for a CLOSED trade with an exit price, else {null, null, null}. */
+    private Double[] pnl(com.trading.momentumstockofday.domain.MomentumTrade t) {
+        if (!"CLOSED".equals(t.getStatus()) || t.getExitPrice() == null || t.getEntryPrice() == null
+                || t.getQuantity() <= 0) return new Double[]{null, null, null};
+        double entry = t.getEntryPrice().doubleValue(), exit = t.getExitPrice().doubleValue();
+        int qty = t.getQuantity();
+        boolean isLong = !"SHORT".equalsIgnoreCase(t.getDirection());
+        double gross = (exit - entry) * qty * (isLong ? 1 : -1);
+        double charges = chargesCalculator.forTrade(t.getDirection(), entry, exit, qty).total();
+        return new Double[]{Math.round(gross * 100) / 100.0, charges, Math.round((gross - charges) * 100) / 100.0};
     }
 }
