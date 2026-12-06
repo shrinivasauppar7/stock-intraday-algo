@@ -18,7 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * RallyAssessor - the 12 HARD GATES and the 9-part SCORE for one stock on one
+ * RallyAssessor - the 13 HARD GATES and the 9-part SCORE for one stock on one
  * side. Pure: every input is passed in, nothing is fetched, nothing changes,
  * so the result is deterministic and unit-testable.
  *
@@ -26,6 +26,7 @@ import java.util.List;
  *   H1 Tradeable   H2 Liquidity   H3 Price   H4 Circuit room   H5 Move   H6 Relative volume
  *   H7 VWAP side   H8 Holding the open   H9 Near the day's extreme   H10 Trend (EMA20 vs EMA50)
  *   H11 Room to resistance/support   H12 Not held by another strategy
+ *   H13 Total order book (whole-book total buy:sell >= 2.5 for a LONG, sell:buy >= 1.5 for a SHORT)
  * LAYER 2 - score 0-100 (only meaningful when every hard gate passes):
  *   Rvol 15 | Order flow 15 | Staircase 12 | Shallow pullbacks 12 | Strength vs market 12 |
  *   News 10 | First-hour breakout 8 | Order book 8 | Prior-day setup 8   (weights from config)
@@ -82,7 +83,7 @@ public final class RallyAssessor {
         return in.quote().volume() / (b.avgVol20() * RallyIndicators.expectedVolumeFraction(mins));
     }
 
-    /** Full assessment: all 12 gates + score. */
+    /** Full assessment: all 13 gates + score. */
     public Assessment assess(Input in) {
         boolean isLong = in.side() == Side.LONG;
         QuoteSnap q = in.quote();
@@ -135,6 +136,18 @@ public final class RallyAssessor {
         // H12 Not held elsewhere
         gates.add(new Gate("H12 Not held by another strategy", !in.heldElsewhere(),
                 in.heldElsewhere() ? "Held by " + in.holder() : "Free"));
+
+        // H13 Total order book: whole-book total quantity on our side vs the other side,
+        // over the last 5 minutes - at/above the side's minimum ratio overall AND in most samples.
+        double minBook = isLong ? cfg.getTotalBookMinRatioLong() : cfg.getTotalBookMinRatioShort();
+        BookRatio br = bookRatio(in.book(), isLong, minBook);
+        boolean h13 = br.samples() >= cfg.getTotalBookMinSamples() && br.ratio() >= minBook
+                && br.persistence() >= cfg.getTotalBookMinPersistence();
+        gates.add(new Gate("H13 Total order book", h13, br.samples() < cfg.getTotalBookMinSamples()
+                ? String.format("Collecting total buy/sell quantity (%d of %d samples)", br.samples(), cfg.getTotalBookMinSamples())
+                : String.format("Total %s %.2f:1 (need %.1f), at/above it %.0f%% of 5 min (need %.0f%%)",
+                isLong ? "buy:sell" : "sell:buy", br.ratio(), minBook, br.persistence() * 100,
+                cfg.getTotalBookMinPersistence() * 100)));
 
         String firstFail = gates.stream().filter(x -> !x.pass()).map(Gate::name).findFirst().orElse(null);
         boolean allPass = firstFail == null;
@@ -220,23 +233,15 @@ public final class RallyAssessor {
         }
         add(parts, "First-hour breakout", ibRaw, cfg.getWeightIbBreakout(), ibWhy);
 
-        double bookRaw = 0;
-        String bookWhy = "No depth samples";
-        if (!in.book().isEmpty()) {
-            double ratioSum = 0;
-            int strong = 0;
-            for (BookSample s : in.book()) {
-                double ours = isLong ? s.bidQty() : s.askQty(), theirs = isLong ? s.askQty() : s.bidQty();
-                double r = theirs > 0 ? ours / theirs : 4;
-                ratioSum += Math.min(r, 4);
-                if (r >= 2) strong++;
-            }
-            double avg = ratioSum / in.book().size();
-            double persistence = (double) strong / in.book().size();
-            double ratioScore = avg <= 1 ? 0 : avg <= 2 ? 50 * (avg - 1) : Math.min(100, 50 + 25 * (avg - 2));
-            bookRaw = ratioScore * persistence;
-            bookWhy = String.format("%s:%s %.1f:1, held %.0f%% of 5 min", isLong ? "Bid" : "Ask", isLong ? "ask" : "bid", avg, persistence * 100);
-        }
+        // Order book score: TOTAL buy/sell quantity only (top-5 levels no longer used).
+        // 0 at the H13 minimum ratio, full points at minimum + 1.5 (LONG 2.5 -> 4.0, SHORT 1.5 -> 3.0),
+        // scaled by how much of the 5 minutes it held at/above the minimum.
+        double minBook = isLong ? cfg.getTotalBookMinRatioLong() : cfg.getTotalBookMinRatioShort();
+        BookRatio br = bookRatio(in.book(), isLong, minBook);
+        double bookRaw = br.samples() == 0 ? 0 : RallyIndicators.scale(br.ratio(), minBook, minBook + 1.5) * br.persistence();
+        String bookWhy = br.samples() == 0 ? "No total buy/sell quantity yet"
+                : String.format("Total %s %.2f:1, at/above %.1f %.0f%% of 5 min", isLong ? "buy:sell" : "sell:buy",
+                br.ratio(), minBook, br.persistence() * 100);
         add(parts, "Order book", bookRaw, cfg.getWeightBook(), bookWhy);
 
         double priorRaw = 0;
@@ -253,6 +258,23 @@ public final class RallyAssessor {
         }
         add(parts, "Prior-day setup", priorRaw, cfg.getWeightPriorDay(), priorWhy);
         return parts;
+    }
+
+    /** Whole-book ratio over the samples: ours/theirs from summed quantities, and share of samples >= minRatio. */
+    record BookRatio(double ratio, double persistence, int samples) {}
+
+    static BookRatio bookRatio(List<BookSample> book, boolean isLong, double minRatio) {
+        if (book == null || book.isEmpty()) return new BookRatio(0, 0, 0);
+        long oursSum = 0, theirsSum = 0;
+        int atOrAbove = 0;
+        for (BookSample s : book) {
+            long ours = isLong ? s.bidQty() : s.askQty(), theirs = isLong ? s.askQty() : s.bidQty();
+            oursSum += ours;
+            theirsSum += theirs;
+            if (ours > 0 && (theirs <= 0 || (double) ours / theirs >= minRatio)) atOrAbove++;
+        }
+        double ratio = theirsSum > 0 ? (double) oursSum / theirsSum : (oursSum > 0 ? 99 : 0);
+        return new BookRatio(ratio, (double) atOrAbove / book.size(), book.size());
     }
 
     private static void add(List<ScorePart> parts, String name, double raw, double weight, String why) {

@@ -57,9 +57,22 @@ public class DualEntryCandleService {
     private static final int MAX_CANDLES_PER_DAY = 80; // 9:15-15:30 = 75 five-min candles
 
     private final DualEntryConfig config;
+    // Restart reload only: used to load today's finished 5-min candles ONCE per symbol
+    // when the in-memory buffer is missing part of the day (app restarted mid-session).
+    private final com.zerodhatech.kiteconnect.KiteConnect kiteConnect;
+    private final com.trading.marketdata.service.InstrumentCacheService instrumentCache;
 
     private final Map<String, Deque<MomentumCandidate.Candle>> dayCandles = new ConcurrentHashMap<>();
     private volatile LocalDate bufferDate = null;
+
+    // Restart reload state
+    private final Object bufferLock = new Object();             // guards buffer replace vs live append
+    private final java.util.Set<String> backfillDone = ConcurrentHashMap.newKeySet();
+    private final java.util.Set<String> backfillInFlight = ConcurrentHashMap.newKeySet();
+    private final Map<String, Long> backfillFailAt = new ConcurrentHashMap<>();
+    private static final long BACKFILL_RETRY_MS = 2 * 60_000;
+    private static final java.time.LocalTime SESSION_OPEN = java.time.LocalTime.of(9, 15);
+    private static final java.time.LocalTime SESSION_CLOSE = java.time.LocalTime.of(15, 30);
 
     // OB zones already used for an entry attempt today, keyed "SYMBOL|obTimestamp"
     // - a zone fires at most once, so the same retest can't be re-traded.
@@ -91,30 +104,155 @@ public class DualEntryCandleService {
             if (symbol == null || c.getOpen() == null || c.getHigh() == null || c.getLow() == null
                     || c.getClose() == null || c.getCandleTime() == null) return;
 
-            LocalDate today = LocalDate.now(IST);
-            if (!today.equals(bufferDate)) {
-                dayCandles.clear();
-                usedZones.clear();
-                bufferDate = today;
-            }
+            resetIfNewDay();
 
-            Deque<MomentumCandidate.Candle> buf =
-                    dayCandles.computeIfAbsent(symbol, k -> new ConcurrentLinkedDeque<>());
-            buf.addLast(new MomentumCandidate.Candle(
+            var candle = new MomentumCandidate.Candle(
                     c.getOpen().doubleValue(), c.getHigh().doubleValue(),
                     c.getLow().doubleValue(), c.getClose().doubleValue(),
-                    c.getCandleTime().toString(), c.getVolume()));
-            while (buf.size() > MAX_CANDLES_PER_DAY) buf.pollFirst();
+                    c.getCandleTime().toString(), c.getVolume());
+            synchronized (bufferLock) {
+                Deque<MomentumCandidate.Candle> buf =
+                        dayCandles.computeIfAbsent(symbol, k -> new ConcurrentLinkedDeque<>());
+                // A reloaded buffer may already hold this exact candle (same IST minute) - replace, don't duplicate.
+                var last = buf.peekLast();
+                var key = istMinute(candle.timestamp());
+                if (last != null && key != null && key.equals(istMinute(last.timestamp()))) buf.pollLast();
+                buf.addLast(candle);
+                while (buf.size() > MAX_CANDLES_PER_DAY) buf.pollFirst();
+            }
         } catch (Exception e) {
             log.warn("[DUAL-ENTRY-CANDLE] Error buffering candle (non-fatal, shared pipeline unaffected): {}",
                     e.getMessage());
         }
     }
 
+    /** Clears yesterday's buffers on the first use of a new day (same reset as before, now shared). */
+    private void resetIfNewDay() {
+        LocalDate today = LocalDate.now(IST);
+        if (today.equals(bufferDate)) return;
+        synchronized (bufferLock) {
+            if (today.equals(bufferDate)) return;
+            dayCandles.clear();
+            usedZones.clear();
+            backfillDone.clear();
+            backfillFailAt.clear();
+            bufferDate = today;
+        }
+    }
+
     public List<MomentumCandidate.Candle> getTodayCandles(String symbol) {
-        if (!LocalDate.now(IST).equals(bufferDate)) return List.of();
+        resetIfNewDay();
+        ensureBackfilled(symbol);
         Deque<MomentumCandidate.Candle> buf = dayCandles.get(symbol);
         return buf == null ? List.of() : new ArrayList<>(buf);
+    }
+
+    // ── Restart reload ───────────────────────────────────────────────
+    //
+    // The buffer lives only in memory, so after a mid-day restart it held only
+    // the candles finished since the restart ("Only 4 candles today, need 14")
+    // and Dual Entry was blind until ~70 minutes later. Once per symbol per day,
+    // if the buffer holds fewer finished candles than the session so far should
+    // have, today's finished 5-min candles are loaded from Kite and merged with
+    // the live ones (keyed by IST minute; the live candle wins on a clash).
+    // When the app has been running since the open the buffer is already
+    // complete and NO Kite call is made - normal days are unchanged.
+
+    private void ensureBackfilled(String symbol) {
+        if (symbol == null || backfillDone.contains(symbol)) return;
+        java.time.LocalDateTime nowIst = java.time.LocalDateTime.now(IST);
+        java.time.LocalTime now = nowIst.toLocalTime();
+        if (now.isBefore(SESSION_OPEN.plusMinutes(5))) return;   // nothing finished yet
+        java.time.DayOfWeek dow = nowIst.getDayOfWeek();
+        if (dow == java.time.DayOfWeek.SATURDAY || dow == java.time.DayOfWeek.SUNDAY) return; // no session
+        java.time.LocalTime upTo = now.isAfter(SESSION_CLOSE) ? SESSION_CLOSE : now;
+        int expected = (int) (java.time.Duration.between(SESSION_OPEN, upTo).toMinutes() / 5);
+        Deque<MomentumCandidate.Candle> existing = dayCandles.get(symbol);
+        if (existing != null && existing.size() >= expected - 1) { // complete (allow the candle just finishing)
+            backfillDone.add(symbol);
+            return;
+        }
+        Long failedAt = backfillFailAt.get(symbol);
+        if (failedAt != null && System.currentTimeMillis() - failedAt < BACKFILL_RETRY_MS) return;
+        if (!backfillInFlight.add(symbol)) return;                // another thread is already loading it
+        try {
+            Long token = instrumentCache.getToken("NSE", symbol);
+            if (token == null) {
+                backfillFailAt.put(symbol, System.currentTimeMillis());
+                return;
+            }
+            java.time.LocalDateTime from = nowIst.toLocalDate().atTime(SESSION_OPEN);
+            var data = kiteConnect.getHistoricalData(kiteDate(from), kiteDate(nowIst),
+                    String.valueOf(token), "5minute", false, false);
+            if (data == null || data.dataArrayList == null || data.dataArrayList.isEmpty()) {
+                backfillFailAt.put(symbol, System.currentTimeMillis());
+                return;
+            }
+            java.util.TreeMap<java.time.LocalDateTime, MomentumCandidate.Candle> merged = new java.util.TreeMap<>();
+            for (var d : data.dataArrayList) {
+                var key = istMinute(d.timeStamp);
+                if (key == null || !key.toLocalDate().equals(nowIst.toLocalDate())) continue;
+                if (key.plusMinutes(5).isAfter(nowIst)) continue;       // still forming - not a finished candle
+                merged.put(key, new MomentumCandidate.Candle(d.open, d.high, d.low, d.close, d.timeStamp, d.volume));
+            }
+            int loaded = merged.size();
+            synchronized (bufferLock) {
+                if (!nowIst.toLocalDate().equals(bufferDate) && bufferDate != null) return; // day rolled over meanwhile
+                Deque<MomentumCandidate.Candle> live = dayCandles.get(symbol);
+                if (live != null) {
+                    for (var c : live) {
+                        var key = istMinute(c.timestamp());
+                        if (key == null) {                      // unparseable live timestamp - keep live buffer as is
+                            backfillDone.add(symbol);
+                            return;
+                        }
+                        merged.put(key, c);
+                    }
+                }
+                Deque<MomentumCandidate.Candle> rebuilt = new ConcurrentLinkedDeque<>(merged.values());
+                while (rebuilt.size() > MAX_CANDLES_PER_DAY) rebuilt.pollFirst();
+                dayCandles.put(symbol, rebuilt);
+                if (bufferDate == null) bufferDate = nowIst.toLocalDate();
+            }
+            backfillDone.add(symbol);
+            log.info("[DUAL-ENTRY-CANDLE] Restart reload: {} now has {} candles for today ({} loaded from Kite)",
+                    symbol, dayCandles.get(symbol).size(), loaded);
+        } catch (com.zerodhatech.kiteconnect.kitehttp.exceptions.KiteException | Exception e) {
+            backfillFailAt.put(symbol, System.currentTimeMillis());
+            log.warn("[DUAL-ENTRY-CANDLE] Restart reload failed for {} (retry in 2 min): {}", symbol,
+                    e instanceof com.zerodhatech.kiteconnect.kitehttp.exceptions.KiteException ke ? ke.message : e.getMessage());
+        } finally {
+            backfillInFlight.remove(symbol);
+        }
+    }
+
+    /**
+     * IST wall-clock time -> Date for the Kite SDK. The SDK formats Dates as
+     * "yyyy-MM-dd HH:mm:ss" in the JVM's default zone and Kite reads that text
+     * as IST, so the Date must carry the IST wall-clock time in the JVM zone
+     * (Railway runs in UTC). Same conversion as Rally's kiteDate().
+     */
+    static java.util.Date kiteDate(java.time.LocalDateTime istWallClock) {
+        return java.util.Date.from(istWallClock.atZone(ZoneId.systemDefault()).toInstant());
+    }
+
+    /** Parses a candle timestamp in any of the formats seen (local, offset, +0530, Z) to an IST minute. */
+    static java.time.LocalDateTime istMinute(String ts) {
+        if (ts == null || ts.length() < 16) return null;
+        try {
+            String t = ts.trim().replace(' ', 'T');
+            if (t.endsWith("Z")) {
+                return java.time.Instant.parse(t).atZone(IST).toLocalDateTime().withSecond(0).withNano(0);
+            }
+            var m = java.util.regex.Pattern.compile("([+-]\\d{2}):?(\\d{2})$").matcher(t);
+            if (m.find() && t.length() > 19) {
+                String iso = t.substring(0, m.start()) + m.group(1) + ":" + m.group(2);
+                return java.time.OffsetDateTime.parse(iso).atZoneSameInstant(IST).toLocalDateTime().withSecond(0).withNano(0);
+            }
+            return java.time.LocalDateTime.parse(t.substring(0, 16)).withSecond(0).withNano(0);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** Simple average true range over the last {@code period} candles. */

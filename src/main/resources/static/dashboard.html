@@ -410,7 +410,7 @@
         <div>
             <div class="mtx-title">🏆 Rally of the Day <span class="dex-badge" id="ra-status-badge">—</span></div>
             <div class="sub mtx-subtitle">Intraday (MIS) · scans all Nifty 500 stocks · picks the one stock trending all day
-                on each side (one LONG, one SHORT) · 12 hard gates, then a 100-point score · picks lock from
+                on each side (one LONG, one SHORT) · 13 hard gates, then a 100-point score · picks lock from
                 <span id="ra-pick-start">10:00</span> · buys pullbacks only after absorption + delta flip ·
                 fixed stop-loss and a fixed 1:<span id="ra-target-r">1.5</span> target on the full quantity (no trailing) · no new entries after
                 <span id="ra-cutoff">14:30</span> · exit by <span id="ra-exit">15:15</span></div>
@@ -440,10 +440,11 @@
     <div class="card mtx-card">
         <div class="ct">How a stock becomes the Rally of the Day</div>
         <div class="sub mtx-help">
-            <b>Hard gates (all 12 must pass):</b> tradeable intraday · liquid (≥ ₹20 Cr a day) · price ₹50–10,000 ·
+            <b>Hard gates (all 13 must pass):</b> tradeable intraday · liquid (≥ ₹20 Cr a day) · price ₹50–10,000 ·
             &gt; 2% from the circuit · moved ≥ 1.5% · ≥ 2.5× normal volume for the time of day · above VWAP (below for a short)
             for ≥ 75% of the day · has not gone back below its open · in the top 30% of the day's range · 5-min EMA20 above EMA50 ·
-            ≥ 3R room to the 20-day / 52-week high or circuit · not held by any other strategy.
+            ≥ 3R room to the 20-day / 52-week high or circuit · not held by any other strategy ·
+            whole order book total buy : total sell ≥ 2.5 : 1 for a long (total sell : total buy ≥ 1.5 : 1 for a short) for ≥ 60% of 5 min.
             <br><b>Score (100):</b> volume 15 · order flow 15 · 15-min staircase 12 · shallow pullbacks 12 · strength vs Nifty 12 ·
             news 10 · first-hour breakout 8 · order book 8 · yesterday's setup 8. The leader is locked once it scores ≥ 60 and
             leads the next stock by ≥ 8 points.
@@ -691,7 +692,7 @@
         <div class="mtx-kpi"><div class="mtx-kpi-label">Near a trade</div><div class="mtx-kpi-val mtx-amber" id="mt-kpi-near">—</div></div>
         <div class="mtx-kpi"><div class="mtx-kpi-label">Trades today</div><div class="mtx-kpi-val" id="mt-kpi-trades">—</div></div>
         <div class="mtx-kpi"><div class="mtx-kpi-label">Open now</div><div class="mtx-kpi-val mtx-blue" id="mt-kpi-open">—</div></div>
-        <div class="mtx-kpi"><div class="mtx-kpi-label">Realised P&amp;L</div><div class="mtx-kpi-val" id="mt-kpi-pnl">—</div></div>
+        <div class="mtx-kpi"><div class="mtx-kpi-label">Realised P&amp;L (net)</div><div class="mtx-kpi-val" id="mt-kpi-pnl">—</div><div class="sub" id="mt-kpi-pnl-sub" style="font-size:10px;margin-top:2px"></div></div>
     </div>
 
     <div class="card mtx-card" id="mt-trade-card" style="display:none">
@@ -1132,12 +1133,14 @@
     function renderTrade(trades) {
         const card = q('mt-trade-card');
         const open = trades.filter(t => t.status === 'ACTIVE').length;
-        let pnl = 0, hasClosed = false;
+        let pnl = 0, gross = 0, charges = 0, hasClosed = false;
         trades.forEach(t => {
             const ex = mtNum(t.exitPrice), en = mtNum(t.entryPrice);
             if (t.status === 'CLOSED' && ex !== null && en !== null) {
                 hasClosed = true;
-                pnl += (ex - en) * t.quantity * (t.direction === 'LONG' ? 1 : -1);
+                const g = (ex - en) * t.quantity * (t.direction === 'LONG' ? 1 : -1);
+                const c = mtNum(t.charges) ?? 0;              // estimated Zerodha charges (from the server)
+                gross += g; charges += c; pnl += g - c;        // KPI shows NET (after charges)
             }
         });
         q('mt-kpi-trades').textContent = `${trades.length} / ${MT_MAX_TRADES}`;
@@ -1145,6 +1148,8 @@
         const pnlEl = q('mt-kpi-pnl');
         pnlEl.textContent = hasClosed ? (pnl >= 0 ? '+' : '−') + mtRs(Math.abs(pnl)).slice(0) : '—';
         pnlEl.className = 'mtx-kpi-val ' + (!hasClosed ? '' : pnl >= 0 ? 'mtx-green' : 'mtx-red');
+        q('mt-kpi-pnl-sub').textContent = hasClosed
+            ? `Gross ${gross >= 0 ? '+' : '−'}${mtRs(Math.abs(gross))} · charges −${mtRs(charges)} (est.)` : '';
 
         if (trades.length === 0) { card.style.display = 'none'; return; }
         card.style.display = 'block';
@@ -1166,7 +1171,10 @@
                     <div><div class="sub">Target</div>${mtRs(mtNum(t.target))}</div>
                     <div><div class="sub">Qty</div>${mtEsc(t.quantity)}</div>
                     ${isActive ? '' : `<div><div class="sub">Exit</div>${mtRs(ex)}</div>
-                    <div><div class="sub">P&amp;L</div><span class="${tp >= 0 ? 'mtx-green' : 'mtx-red'}">${tp === null ? '—' : (tp >= 0 ? '+' : '−') + mtRs(Math.abs(tp))}</span></div>`}
+                    <div><div class="sub">P&amp;L (gross)</div><span class="${tp >= 0 ? 'mtx-green' : 'mtx-red'}">${tp === null ? '—' : (tp >= 0 ? '+' : '−') + mtRs(Math.abs(tp))}</span></div>
+                    <div><div class="sub">Charges (est.)</div>${mtNum(t.charges) === null ? '—' : '−' + mtRs(mtNum(t.charges))}</div>
+                    <div><div class="sub">Net P&amp;L</div>${(() => { const n = tp === null || mtNum(t.charges) === null ? null : tp - mtNum(t.charges);
+                        return n === null ? '—' : `<span class="${n >= 0 ? 'mtx-green' : 'mtx-red'}">${(n >= 0 ? '+' : '−') + mtRs(Math.abs(n))}</span>`; })()}</div>`}
                 </div>
                 ${isActive ? '' : `<div class="sub" style="margin-top:6px">${mtEsc(t.exitReason)}</div>`}
             </div>`;
@@ -2354,7 +2362,7 @@
             </div>`;
         } else {
             pickHtml = `<div class="ra-pick"><div class="ra-note">${raEsc(s.note || ('No stock locked yet. Picks lock from ' + (st.pickStart || '10:00')
-                + ' when the leader passes all 12 gates, scores ≥ ' + (st.minPickScore ?? 60) + ' and leads by ≥ ' + (st.minPickLead ?? 8) + ' points.'))}</div></div>`;
+                + ' when the leader passes all 13 gates, scores ≥ ' + (st.minPickScore ?? 60) + ' and leads by ≥ ' + (st.minPickLead ?? 8) + ' points.'))}</div></div>`;
         }
         let egHtml = '';
         if (eg && eg.gates && eg.gates.length) {
@@ -2373,7 +2381,7 @@
             return `<div class="ra-rank" data-ra="${raEsc(id)}">
                     <span class="n">${i + 1}</span>
                     <span><b>${raEsc(a.symbol)}</b>${isPick ? ' 🏆' : ''}<div class="sub" style="font-size:10px">${a.allHardPass
-                        ? '<span class="mtx-green">All 12 gates pass</span>' : `<span class="mtx-red">${gatesPassed}/12 · fails ${raEsc((a.firstFailure || '').replace(/^H\d+ /, ''))}</span>`}</div></span>
+                        ? `<span class="mtx-green">All ${(a.gates || []).length} gates pass</span>` : `<span class="mtx-red">${gatesPassed}/${(a.gates || []).length} · fails ${raEsc((a.firstFailure || '').replace(/^H\d+ /, ''))}</span>`}</div></span>
                     <span class="v ${a.movePct >= 0 ? 'mtx-green' : 'mtx-red'}">${a.movePct >= 0 ? '+' : ''}${raEsc(a.movePct)}%</span>
                     <span class="v">${raEsc(a.rvol)}×</span>
                     <span class="v ra-score" style="color:${scoreColor(a.score)}">${raEsc(a.score)}</span>

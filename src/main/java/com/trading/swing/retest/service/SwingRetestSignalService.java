@@ -182,8 +182,7 @@ public class SwingRetestSignalService {
             if (token == null) { backfillFailAt.put(symbol, System.currentTimeMillis()); return; }
             java.time.LocalDateTime from = LocalDate.now(IST).atTime(SESSION_OPEN);
             java.time.LocalDateTime to = java.time.LocalDateTime.now(IST);
-            var data = kiteConnect.getHistoricalData(
-                    java.util.Date.from(from.atZone(IST).toInstant()), java.util.Date.from(to.atZone(IST).toInstant()),
+            var data = kiteConnect.getHistoricalData(kiteDate(from), kiteDate(to),
                     String.valueOf(token), "5minute", false, false);
             if (data == null || data.dataArrayList == null || data.dataArrayList.isEmpty()) {
                 backfillFailAt.put(symbol, System.currentTimeMillis());
@@ -219,6 +218,18 @@ public class SwingRetestSignalService {
             backfillFailAt.put(symbol, System.currentTimeMillis());
             log.warn("[SWING-RETEST] Candle backfill failed for {} (retry in 2 min): {}", symbol, e.getMessage());
         }
+    }
+
+    /**
+     * IST wall-clock time -> Date for the Kite SDK. The SDK formats Dates as
+     * "yyyy-MM-dd HH:mm:ss" in the JVM's default zone and Kite reads that text
+     * as IST, so the Date must carry the IST wall-clock time in the JVM zone.
+     * The old code built the Date in IST, so on Railway (JVM in UTC) Kite was
+     * asked for 03:45..(now - 5h30) and returned nothing - the restart reload
+     * never worked. Same conversion as Rally's kiteDate().
+     */
+    static java.util.Date kiteDate(java.time.LocalDateTime istWallClock) {
+        return java.util.Date.from(istWallClock.atZone(ZoneId.systemDefault()).toInstant());
     }
 
     /** Parses a candle timestamp in any of the formats seen (local, offset, +0530, Z) to an IST minute. */

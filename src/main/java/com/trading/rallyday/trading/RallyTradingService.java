@@ -45,9 +45,9 @@ import java.util.concurrent.ConcurrentHashMap;
  *   E2 Absorption      - heavy selling at that level fails to break it
  *   E3 Delta flip      - then a minute where buyers clearly take control, closing above the level
  *   E4 No chasing      - price within maxChaseAtr x 5-min ATR of VWAP
- *   E5 Trend valid     - the stock still passes all 12 hard gates right now
+ *   E5 Trend valid     - the stock still passes all 13 hard gates right now
  *   E6 Room            - next resistance / circuit >= minRoomR x the real risk
- *   E7 Order-book veto - blocked only if sellers dominate >= 3:1 in >= 80% of 5 min AND delta agrees
+ *   E7 Order-book veto - blocked only if the other side's TOTAL quantity dominates >= 3:1 in >= 80% of 5 min AND delta agrees
  *   E8 Risk & size     - stop below the pullback low - 0.3 ATR; qty = riskPct of capital / risk
  *   E9 Margin          - Zerodha's real margin API
  *   E10 Fresh price    - re-fetched price has not reversed >= 30% of the risk
@@ -191,7 +191,7 @@ public class RallyTradingService {
             if (now == null || !now.allHardPass()) {
                 return reject(side, symbol, g, "E5 Trend still valid", now == null ? "No data" : "Failed " + now.firstFailure());
             }
-            g.add(new Gate("E5 Trend still valid", true, "All 12 hard gates pass"));
+            g.add(new Gate("E5 Trend still valid", true, "All 13 hard gates pass"));
 
             double entry = isLong ? q.ltp() * 1.0005 : q.ltp() * 0.9995;
             double stop = isLong ? sig.pullbackExtreme() - cfg.getStopBufferAtr() * atr
@@ -315,8 +315,8 @@ public class RallyTradingService {
         long delta = 0;
         for (int i = Math.max(0, mins.size() - 5); i < mins.size(); i++) delta += mins.get(i).delta();
         boolean flowAgrees = isLong ? delta < 0 : delta > 0;
-        return flowAgrees ? String.format("%s outweigh %s %.0f:1 in %.0f%% of samples and delta %+d agrees",
-                isLong ? "Offers" : "Bids", isLong ? "bids" : "offers", cfg.getBookVetoRatio(), share * 100, delta) : null;
+        return flowAgrees ? String.format("Total %s outweigh total %s %.0f:1 in %.0f%% of samples and delta %+d agrees",
+                isLong ? "offers" : "bids", isLong ? "bids" : "offers", cfg.getBookVetoRatio(), share * 100, delta) : null;
     }
 
     // ── Management ──────────────────────────────────────────────────

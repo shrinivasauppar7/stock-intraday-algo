@@ -308,6 +308,17 @@ manual-swing:
 # ================================
 # MOMENTUM STOCK OF THE DAY  (restored - missing from the 1-Dec yml)
 # ================================
+# Estimated Zerodha NSE equity-intraday charges - DISPLAY ONLY (net P&L on the
+# dashboard), never used in trading decisions. Source: zerodha.com/charges.
+intraday-charges:
+  brokerage-pct: 0.03                # % per executed order ...
+  brokerage-max-per-order: 20.0      # ... capped at Rs.20 per order
+  stt-sell-pct: 0.025                # % of sell value
+  exchange-txn-pct: 0.00307          # % of turnover (NSE)
+  sebi-per-crore: 10.0               # Rs per crore of turnover
+  gst-pct: 18.0                      # % of (brokerage + SEBI + transaction charges)
+  stamp-buy-pct: 0.003               # % of buy value
+
 momentum-stock-of-day:
   enabled: true
   selection-time: "09:30"
@@ -320,6 +331,7 @@ momentum-stock-of-day:
   max-candle-body-pct: 0.003
   volatility-reject-multiple: 2.0
   risk-reward-ratio: 1.5
+  max-leverage: 5.0                  # position up to 5x capital (MIS); risk at the stop stays max 1% of capital
   max-trades-per-day: 2
   trailing-stop-consolidation-range-multiple: 0.5
   monitoring-interval-ms: 60000
@@ -365,6 +377,11 @@ rally-day:
   min-range-position: 0.70
   min-room-r: 3
   room-est-risk-atr: 1.0
+  # H13 Total order book (whole-book total buy vs total sell quantity, last 5 minutes)
+  total-book-min-ratio-long: 2.5     # LONG: total buy : total sell >= 2.5
+  total-book-min-ratio-short: 1.5    # SHORT: total sell : total buy >= 1.5
+  total-book-min-persistence: 0.6    # at/above the ratio in >= 60% of samples
+  total-book-min-samples: 12         # >= 1 minute of samples (one per 5 s) before it can pass
   shortlist-size: 30
   # Pick
   min-pick-score: 60

@@ -31,7 +31,7 @@ import java.util.function.ToIntFunction;
  *
  *  1. Pre-gates H1-H6 on every Nifty 500 stock (quotes + daily baselines only).
  *  2. Shortlist: survivors ranked by |% move| x relative volume, top N (30).
- *  3. Full assessment of the shortlist (all 12 hard gates + 9-part score).
+ *  3. Full assessment of the shortlist (all 13 hard gates + 9-part score).
  *  4. From pickStartTime: lock the best stock per side that passes ALL hard
  *     gates, scores >= minPickScore and leads #2 by >= minPickLead points.
  *     Before its first entry a pick is released if it stops passing the hard

@@ -86,6 +86,8 @@ public class RallyDayController {
         out.put("targetR", cfg.getTargetR());
         out.put("minPickScore", cfg.getMinPickScore());
         out.put("minPickLead", cfg.getMinPickLead());
+        out.put("totalBookMinRatioLong", cfg.getTotalBookMinRatioLong());
+        out.put("totalBookMinRatioShort", cfg.getTotalBookMinRatioShort());
 
         Map<String, Object> feed = new LinkedHashMap<>();
         feed.put("universe", safeSize(data));

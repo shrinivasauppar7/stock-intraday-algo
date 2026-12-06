@@ -71,6 +71,14 @@ public class MomentumConfig {
     /** Per spec: "Initial target should be 1:1.5 Risk-to-Reward." */
     private double riskRewardRatio = 1.5;
 
+    /** Position-size cap as a multiple of capital (MIS leverage). The risk
+     *  cap is unchanged - at most 1% of capital is lost at the stop-loss;
+     *  this only lets the quantity grow up to capital x maxLeverage worth
+     *  of shares so a tight stop can still use the full 1%. Zerodha's real
+     *  margin check still runs on the final quantity. 1.0 = no leverage
+     *  (the previous behaviour). */
+    private double maxLeverage = 1.0;
+
     /** Per spec: "Once the initial target is reached, automatically
      *  activate a trailing stop-loss." Trail distance as a fraction of
      *  the ORIGINAL consolidation range (not a fixed %), so it scales

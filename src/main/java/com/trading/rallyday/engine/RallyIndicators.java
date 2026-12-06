@@ -104,20 +104,32 @@ public final class RallyIndicators {
         return count;
     }
 
+    /** A pullback is only measured once the move from the open is at least this fraction of the open price. */
+    static final double PULLBACK_MIN_MOVE_FRACTION = 0.0075; // 0.75% = half of the 1.5% "Moving" gate
+
     /**
      * Deepest pullback of the move from the open, as a fraction of the move
-     * at that point (0 = no pullback, 1 = gave it all back). NaN if no move yet.
+     * at that point (0 = no pullback, 1 = gave it all back). NaN if the move
+     * never reached PULLBACK_MIN_MOVE_FRACTION of the open.
+     *
+     * Each bar is measured against the extreme of the bars BEFORE it, so a
+     * bar's own high-low range is not counted as a pullback, and nothing is
+     * measured while the move is still tiny (a normal first-minutes candle
+     * against a move of a few paise used to read as a 100% pullback, which
+     * gave every stock 0 for this score).
      */
     public static double maxPullbackFraction(List<Bar> today, double open, boolean isLong) {
+        double minMove = open * PULLBACK_MIN_MOVE_FRACTION;
         double extreme = open, worst = 0;
         boolean moved = false;
         for (Bar b : today) {
+            double move = isLong ? extreme - open : open - extreme;   // move up to the previous bar
+            if (move > 0 && move >= minMove) {
+                moved = true;
+                double back = isLong ? extreme - b.low() : b.high() - extreme;
+                if (back > 0) worst = Math.max(worst, back / move);
+            }
             extreme = isLong ? Math.max(extreme, b.high()) : Math.min(extreme, b.low());
-            double move = isLong ? extreme - open : open - extreme;
-            if (move <= 0) continue;
-            moved = true;
-            double back = isLong ? extreme - b.low() : b.high() - extreme;
-            worst = Math.max(worst, back / move);
         }
         return moved ? Math.min(worst, 1.0) : Double.NaN;
     }

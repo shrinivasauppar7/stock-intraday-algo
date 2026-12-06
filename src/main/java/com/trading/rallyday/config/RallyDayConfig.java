@@ -39,6 +39,12 @@ public class RallyDayConfig {
     private double minRangePosition = 0.70;     // H9 (SHORT uses 1 - this)
     private double minRoomR = 3.0;              // H11 / entry room check
     private double roomEstRiskAtr = 1.0;        // H11: estimated risk before entry = 1 x 5-min ATR
+    // H13 Total order book: whole-book total buy qty vs total sell qty (Kite totalBuyQuantity /
+    // totalSellQuantity), our side / other side, over the last 5 minutes of samples.
+    private double totalBookMinRatioLong = 2.5;   // LONG: total buy : total sell >= 2.5
+    private double totalBookMinRatioShort = 1.5;  // SHORT: total sell : total buy >= 1.5
+    private double totalBookMinPersistence = 0.6; // ... and at/above that ratio in >= 60% of samples
+    private int totalBookMinSamples = 12;         // >= 12 samples (1 minute at one per 5 s) before it can pass
     private int shortlistSize = 30;
 
     // ── Pick ──
@@ -61,7 +67,7 @@ public class RallyDayConfig {
     private double absorbVolumeMultiple = 1.5;
     private double flipDeltaPct = 0.6;
     private int flipLookbackMinutes = 2;
-    private double bookVetoRatio = 3.0;         // E8: opposite side >= 3:1 ...
+    private double bookVetoRatio = 3.0;         // E7: opposite side's TOTAL quantity >= 3:1 ...
     private double bookVetoPersistence = 0.8;   // ... in >= 80% of samples, with delta also against
 
     // ── Exits ── fixed stop-loss and fixed target only (no breakeven, no partial, no trailing)
@@ -111,6 +117,14 @@ public class RallyDayConfig {
     public void setMinRoomR(double v) { minRoomR = v; }
     public double getRoomEstRiskAtr() { return roomEstRiskAtr; }
     public void setRoomEstRiskAtr(double v) { roomEstRiskAtr = v; }
+    public double getTotalBookMinRatioLong() { return totalBookMinRatioLong; }
+    public void setTotalBookMinRatioLong(double v) { totalBookMinRatioLong = v; }
+    public double getTotalBookMinRatioShort() { return totalBookMinRatioShort; }
+    public void setTotalBookMinRatioShort(double v) { totalBookMinRatioShort = v; }
+    public double getTotalBookMinPersistence() { return totalBookMinPersistence; }
+    public void setTotalBookMinPersistence(double v) { totalBookMinPersistence = v; }
+    public int getTotalBookMinSamples() { return totalBookMinSamples; }
+    public void setTotalBookMinSamples(int v) { totalBookMinSamples = v; }
     public int getShortlistSize() { return shortlistSize; }
     public void setShortlistSize(int v) { shortlistSize = v; }
     public double getMinPickScore() { return minPickScore; }

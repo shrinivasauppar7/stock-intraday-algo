@@ -1,11 +1,13 @@
 package com.trading.rallyday.data;
 
+import com.trading.events.TickReceivedEvent;
 import com.trading.marketdata.service.MarketDataService;
 import com.trading.rallyday.config.RallyDayConfig;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -34,8 +36,10 @@ import java.util.concurrent.TimeUnit;
  *  - Order flow: MarketDataService already classifies each tick's volume as
  *    aggressive buy or sell and keeps ~60 one-second samples. Each FINALISED
  *    sample is folded once into 1-minute buckets (buy, sell, high, low, close).
- *  - Order book: top-5 bid vs ask quantity from MarketDataService.getDepth,
- *    sampled every 5s; the last 5 minutes are kept for persistence checks.
+ *  - Order book: the WHOLE-BOOK total buy quantity vs total sell quantity
+ *    (Kite tick fields totalBuyQuantity / totalSellQuantity - the "Total"
+ *    row in Kite's market depth), sampled every 5s; the last 5 minutes are
+ *    kept for persistence checks. The top-5 levels are no longer used.
  *
  * Read-only use of MarketDataService. Own copy of the logic (not shared with
  * the Swing strategy) so the two strategies stay fully independent.
@@ -48,6 +52,7 @@ public class RallyFlowSampler {
     private static final long FINALISED_AFTER_MS = 1500;
     private static final int MAX_MINUTES = 400;
     private static final long BOOK_WINDOW_MS = 5 * 60_000;
+    private static final long TOTALS_STALE_MS = 60_000;       // ignore totals older than this
 
     private final MarketDataService marketData;
     private final RallyDayConfig config;
@@ -60,7 +65,7 @@ public class RallyFlowSampler {
         Minute copy() { Minute m = new Minute(); m.buy = buy; m.sell = sell; m.high = high; m.low = low; m.close = close; return m; }
     }
 
-    /** One top-5 book sample: bid quantity and ask quantity. */
+    /** One order-book sample: TOTAL buy (bid) quantity and TOTAL sell (ask) quantity of the whole book. */
     public record BookSample(Instant at, long bidQty, long askQty) {}
 
     /** Result of the absorption + delta-flip check at a level. */
@@ -69,6 +74,8 @@ public class RallyFlowSampler {
     private final Map<String, NavigableMap<LocalDateTime, Minute>> minutes = new ConcurrentHashMap<>();
     private final Map<String, Instant> lastFolded = new ConcurrentHashMap<>();
     private final Map<String, Deque<BookSample>> book = new ConcurrentHashMap<>();
+    /** Latest whole-book totals per tracked symbol from the tick stream: {totalBuy, totalSell, epochMillis}. */
+    private final Map<String, long[]> latestTotals = new ConcurrentHashMap<>();
     private final Set<String> tracked = ConcurrentHashMap.newKeySet();
     private volatile LocalDate day = LocalDate.now(IST);
     private ScheduledExecutorService exec;
@@ -97,7 +104,7 @@ public class RallyFlowSampler {
         try {
             LocalDate today = LocalDate.now(IST);
             if (!today.equals(day)) {
-                minutes.clear(); lastFolded.clear(); book.clear(); tracked.clear();
+                minutes.clear(); lastFolded.clear(); book.clear(); tracked.clear(); latestTotals.clear();
                 day = today;
             }
             for (String s : tracked) { foldFlow(s); sampleBook(s); }
@@ -131,12 +138,26 @@ public class RallyFlowSampler {
         if (newest != null) lastFolded.put(symbol, newest);
     }
 
+    /**
+     * Keeps the latest whole-book totals for tracked symbols. Read-only listener on
+     * the shared tick stream: one map write, never throws back into the pipeline.
+     */
+    @EventListener
+    public void onTick(TickReceivedEvent tick) {
+        try {
+            String symbol = tick.getTradingSymbol();
+            if (symbol == null || !tracked.contains(symbol)) return;
+            latestTotals.put(symbol, new long[]{tick.getTotalBuyQuantity(), tick.getTotalSellQuantity(),
+                    System.currentTimeMillis()});
+        } catch (Exception ignored) {
+            // never affects the shared tick pipeline
+        }
+    }
+
     private void sampleBook(String symbol) {
-        MarketDataService.DepthSnapshot d = marketData.getDepth(symbol);
-        if (d == null || d.bids() == null || d.asks() == null) return;
-        long bid = 0, ask = 0;
-        for (var l : d.bids()) bid += l.quantity();
-        for (var l : d.asks()) ask += l.quantity();
+        long[] t = latestTotals.get(symbol);
+        if (t == null || System.currentTimeMillis() - t[2] > TOTALS_STALE_MS) return; // no fresh totals
+        long bid = t[0], ask = t[1];
         if (bid <= 0 && ask <= 0) return;
         Deque<BookSample> q = book.computeIfAbsent(symbol, k -> new ArrayDeque<>());
         synchronized (q) {
