@@ -45,10 +45,11 @@ import java.util.concurrent.ConcurrentHashMap;
  *   E2 Absorption      - heavy selling at that level fails to break it
  *   E3 Delta flip      - then a minute where buyers clearly take control, closing above the level
  *   E4 No chasing      - price within maxChaseAtr x 5-min ATR of VWAP
- *   E5 Trend valid     - the stock still passes all 13 hard gates right now
+ *   E5 Trend valid     - the stock still passes all 12 hard gates right now
  *   E6 Room            - next resistance / circuit >= minRoomR x the real risk
  *   E7 Order-book veto - blocked only if the other side's TOTAL quantity dominates >= 3:1 in >= 80% of 5 min AND delta agrees
- *   E8 Risk & size     - stop below the pullback low - 0.3 ATR; qty = riskPct of capital / risk
+ *   E8 Risk & size     - stop: stop-mode PRICE_TIER = entry -/+ the price-tier % of price (AI model);
+ *                        STRUCTURE = below the pullback low - 0.3 ATR; qty = riskPct of capital / risk
  *   E9 Margin          - Zerodha's real margin API
  *   E10 Fresh price    - re-fetched price has not reversed >= 30% of the risk
  * (limits - 3 entries per stock, 14:30 cut-off, -2R daily stop - are checked by the scheduler)
@@ -191,11 +192,16 @@ public class RallyTradingService {
             if (now == null || !now.allHardPass()) {
                 return reject(side, symbol, g, "E5 Trend still valid", now == null ? "No data" : "Failed " + now.firstFailure());
             }
-            g.add(new Gate("E5 Trend still valid", true, "All 13 hard gates pass"));
+            g.add(new Gate("E5 Trend still valid", true, "All 12 hard gates pass"));
 
             double entry = isLong ? q.ltp() * 1.0005 : q.ltp() * 0.9995;
-            double stop = isLong ? sig.pullbackExtreme() - cfg.getStopBufferAtr() * atr
-                    : sig.pullbackExtreme() + cfg.getStopBufferAtr() * atr;
+            // stop-mode PRICE_TIER: the AI engine's price-based stop (entry -/+ the price-tier %).
+            // STRUCTURE (previous behaviour): beyond the pullback extreme by stopBufferAtr x ATR.
+            double tierPct = RallyIndicators.priceTierStopPct(entry);
+            double stop = cfg.isPriceTierStop()
+                    ? (isLong ? entry - entry * tierPct : entry + entry * tierPct)
+                    : (isLong ? sig.pullbackExtreme() - cfg.getStopBufferAtr() * atr
+                    : sig.pullbackExtreme() + cfg.getStopBufferAtr() * atr);
             double risk = isLong ? entry - stop : stop - entry;
             if (risk <= 0) return reject(side, symbol, g, "E6 Room", "Price already beyond the stop level");
 
@@ -252,7 +258,9 @@ public class RallyTradingService {
             }
 
             double realEntry = fill.avgPrice();
-            double realRisk = isLong ? realEntry - stop : stop - realEntry;
+            double realRisk = cfg.isPriceTierStop()
+                    ? realEntry * RallyIndicators.priceTierStopPct(realEntry)   // same % from the REAL fill
+                    : (isLong ? realEntry - stop : stop - realEntry);
             if (realRisk <= 0) realRisk = risk;
             RallyTrade t = new RallyTrade();
             t.symbol = symbol;

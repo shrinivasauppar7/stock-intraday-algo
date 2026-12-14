@@ -32,8 +32,12 @@ public class SwingRetestConfig {
     private long rescanIntervalMinutes = 15;
 
     // ── Daily levels ──
-    // MAJOR levels only: PDH/PDL, PWH/PWL and strong daily S/R (no previous close).
-    private int levelLookbackDays = 90;          // major daily S/R search window
+    // MAJOR levels only, from about ONE YEAR of daily candles: strong daily S/R zones and the
+    // 52-week high/low. Previous-day and previous-week high/low are switched off (no previous close).
+    private int levelLookbackDays = 250;         // major daily S/R search window (~1 year of trading days)
+    private boolean includeYearHighLow = true;   // 52-week high / low over the same window are levels
+    private boolean usePrevDayLevels = false;    // previous day's high/low (PDH/PDL) - off
+    private boolean usePrevWeekLevels = false;   // previous week's high/low (PWH/PWL) - off
     private int pivotStrength = 3;               // swing pivot = higher/lower than 3 days on each side
     private int minLevelTouches = 3;             // a major S/R zone needs >= 3 pivots
     private double levelMergeDailyAtr = 0.3;     // levels closer than 0.3 x daily ATR are merged

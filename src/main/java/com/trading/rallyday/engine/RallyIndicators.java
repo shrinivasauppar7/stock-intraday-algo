@@ -104,6 +104,21 @@ public final class RallyIndicators {
         return count;
     }
 
+    /**
+     * Stop-loss distance as a fraction of the price, by price band - the AI engine's
+     * price-tiered model (same table as AiRiskAssessmentEngine and Momentum's computeSlPct),
+     * re-implemented here so Rally stays independent of the other strategies' code.
+     */
+    public static double priceTierStopPct(double price) {
+        if      (price <= 130)  return 0.020;  // 2.0%
+        else if (price <= 170)  return 0.017;  // 1.7%
+        else if (price <= 200)  return 0.013;  // 1.3%
+        else if (price <= 400)  return 0.010;  // 1.0%
+        else if (price <= 700)  return 0.007;  // 0.7%
+        else if (price <= 1200) return 0.006;  // 0.6%
+        else                    return 0.005;  // 0.5%
+    }
+
     /** A pullback is only measured once the move from the open is at least this fraction of the open price. */
     static final double PULLBACK_MIN_MOVE_FRACTION = 0.0075; // 0.75% = half of the 1.5% "Moving" gate
 

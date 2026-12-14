@@ -147,10 +147,9 @@ public class MomentumTradingService {
 
     /**
      * Executes the actual breakout entry. Per spec:
-     *   - SL uses AI's price-tiered % model (computeSlPct below) - a
-     *     wider, price-proportional distance, not the tight
-     *     consolidation range
-     *   - Target at 1:1.5 RR
+     *   - SL: stop-mode STRUCTURE (box + buffer, noise floor) or
+     *     PRICE_TIER (AI's price-tiered % model, computeSlPct below)
+     *   - Target at 1:riskRewardRatio (application.yml)
      */
     public MomentumTrade enterBreakout(MomentumCandidate candidate, double consolidationHigh,
                                        double consolidationLow) {
@@ -305,7 +304,18 @@ public class MomentumTradingService {
                     liveAtr5m > 0 ? "Noise floor within tier ceiling" : "No live ATR data - fail-open");
             double stopLoss;
             double riskPerShare;
-            if (structuralRisk < floorRisk) {
+            // stop-mode PRICE_TIER: the AI engine's price-based stop - entry +/- the price-tier
+            // % (computeSlPct), i.e. exactly the tier-ceiling distance. All gates above still ran
+            // unchanged (a box wider than the tier, or noise wider than the tier, is still
+            // skipped), so this stop is always beyond the consolidation box and the noise floor.
+            boolean priceTierStop = "PRICE_TIER".equalsIgnoreCase(config.getStopMode());
+            if (priceTierStop) {
+                riskPerShare = tierRisk;
+                stopLoss = isLong ? entry - tierRisk : entry + tierRisk;
+                log.info("[MOMENTUM-TRADE] {} - PRICE_TIER stop: {}% of price = {} (structure {}, floor {})",
+                        symbol, String.format("%.1f", computeSlPct(entry) * 100), String.format("%.2f", tierRisk),
+                        String.format("%.2f", structuralRisk), String.format("%.2f", floorRisk));
+            } else if (structuralRisk < floorRisk) {
                 riskPerShare = floorRisk;
                 stopLoss = isLong ? entry - floorRisk : entry + floorRisk;
             } else {
@@ -490,7 +500,11 @@ public class MomentumTradingService {
             }
             double realStopLoss;
             double realRiskPerShare;
-            if (realStructuralRisk <= 0 || realStructuralRisk > realTierRisk) {
+            if (priceTierStop) {
+                // PRICE_TIER: same %-of-price stop, recomputed from the REAL fill price.
+                realRiskPerShare = realTierRisk;
+                realStopLoss = isLong ? realEntry - realTierRisk : realEntry + realTierRisk;
+            } else if (realStructuralRisk <= 0 || realStructuralRisk > realTierRisk) {
                 realRiskPerShare = realTierRisk;
                 realStopLoss = isLong ? realEntry - realTierRisk : realEntry + realTierRisk;
             } else if (realStructuralRisk < realFloorRisk) {

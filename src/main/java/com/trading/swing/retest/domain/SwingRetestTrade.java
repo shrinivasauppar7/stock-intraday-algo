@@ -19,7 +19,7 @@ public class SwingRetestTrade {
     private String sector;
     private Integer sectorRank;
     private String direction;          // LONG or SHORT
-    private String levelName;          // e.g. PDH, PDL, PDC, PWH, PWL, DAILY_SR
+    private String levelName;          // e.g. DAILY_SR, YEAR_HIGH, YEAR_LOW (older trades: PDH, PDL, PWH, PWL)
     private BigDecimal levelPrice;
     private int retestNo;              // 1, 2 or 3
     private BigDecimal entryPrice;

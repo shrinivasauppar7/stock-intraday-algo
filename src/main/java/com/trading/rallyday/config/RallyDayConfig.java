@@ -39,12 +39,11 @@ public class RallyDayConfig {
     private double minRangePosition = 0.70;     // H9 (SHORT uses 1 - this)
     private double minRoomR = 3.0;              // H11 / entry room check
     private double roomEstRiskAtr = 1.0;        // H11: estimated risk before entry = 1 x 5-min ATR
-    // H13 Total order book: whole-book total buy qty vs total sell qty (Kite totalBuyQuantity /
-    // totalSellQuantity), our side / other side, over the last 5 minutes of samples.
-    private double totalBookMinRatioLong = 2.5;   // LONG: total buy : total sell >= 2.5
-    private double totalBookMinRatioShort = 1.5;  // SHORT: total sell : total buy >= 1.5
-    private double totalBookMinPersistence = 0.6; // ... and at/above that ratio in >= 60% of samples
-    private int totalBookMinSamples = 12;         // >= 12 samples (1 minute at one per 5 s) before it can pass
+    // Order-book SCORE (8 points, no hard gate): whole-book total buy qty vs total sell qty
+    // (Kite totalBuyQuantity / totalSellQuantity), our side / other side, last 5 minutes.
+    // 0 points at this ratio, full points at this ratio + 1.5.
+    private double totalBookMinRatioLong = 2.5;   // LONG: score starts at total buy : total sell 2.5
+    private double totalBookMinRatioShort = 1.5;  // SHORT: score starts at total sell : total buy 1.5
     private int shortlistSize = 30;
 
     // ── Pick ──
@@ -72,6 +71,12 @@ public class RallyDayConfig {
 
     // ── Exits ── fixed stop-loss and fixed target only (no breakeven, no partial, no trailing)
     private double targetR = 1.5;               // target = entry +/- targetR x initial risk
+    /** Stop-loss distance (all entry checks run the same in both modes):
+     *  STRUCTURE  - below the pullback low (above the high for a SHORT) - stopBufferAtr x ATR
+     *               (the previous behaviour, and the default if unset).
+     *  PRICE_TIER - the AI engine's price-based % of price (RallyIndicators.priceTierStopPct:
+     *               2.0% up to Rs.130 ... 0.5% above Rs.1200), same table as Momentum and AI. */
+    private String stopMode = "STRUCTURE";
 
     // ── Orders ──
     private long orderPollIntervalMs = 3000;
@@ -121,10 +126,6 @@ public class RallyDayConfig {
     public void setTotalBookMinRatioLong(double v) { totalBookMinRatioLong = v; }
     public double getTotalBookMinRatioShort() { return totalBookMinRatioShort; }
     public void setTotalBookMinRatioShort(double v) { totalBookMinRatioShort = v; }
-    public double getTotalBookMinPersistence() { return totalBookMinPersistence; }
-    public void setTotalBookMinPersistence(double v) { totalBookMinPersistence = v; }
-    public int getTotalBookMinSamples() { return totalBookMinSamples; }
-    public void setTotalBookMinSamples(int v) { totalBookMinSamples = v; }
     public int getShortlistSize() { return shortlistSize; }
     public void setShortlistSize(int v) { shortlistSize = v; }
     public double getMinPickScore() { return minPickScore; }
@@ -176,6 +177,9 @@ public class RallyDayConfig {
     public double getBookVetoPersistence() { return bookVetoPersistence; }
     public void setBookVetoPersistence(double v) { bookVetoPersistence = v; }
     public double getTargetR() { return targetR; }
+    public String getStopMode() { return stopMode; }
+    public void setStopMode(String v) { stopMode = v; }
+    public boolean isPriceTierStop() { return "PRICE_TIER".equalsIgnoreCase(stopMode); }
     public void setTargetR(double v) { targetR = v; }
     public long getOrderPollIntervalMs() { return orderPollIntervalMs; }
     public void setOrderPollIntervalMs(long v) { orderPollIntervalMs = v; }

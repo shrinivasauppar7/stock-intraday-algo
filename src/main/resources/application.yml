@@ -237,9 +237,13 @@ swing-retest:
   entry-cutoff-time: "14:45"
   force-exit-time: "15:10"         # forced exit of any open trade
   rescan-interval-minutes: 15
-  # Major levels only: prev day high/low, prev week high/low, and daily
-  # S/R zones with 3+ swing pivots (3 days each side) in the last 90 days.
-  level-lookback-days: 90
+  # Major levels only, from about ONE YEAR of daily candles: daily S/R zones
+  # with 3+ swing pivots (3 days each side) and the 52-week high/low.
+  # Previous day / previous week high-low are switched off.
+  level-lookback-days: 250           # ~1 year of trading days
+  include-year-high-low: true        # 52-week high / low as levels
+  use-prev-day-levels: false         # PDH / PDL off
+  use-prev-week-levels: false        # PWH / PWL off
   pivot-strength: 3
   min-level-touches: 3
   level-merge-daily-atr: 0.3
@@ -330,7 +334,8 @@ momentum-stock-of-day:
   candle-interval: "5minute"
   max-candle-body-pct: 0.003
   volatility-reject-multiple: 2.0
-  risk-reward-ratio: 1.5
+  risk-reward-ratio: 1.7             # target = 1:1.7 (trailing stop starts when it is reached)
+  stop-mode: PRICE_TIER              # PRICE_TIER = AI-style % of price by price band | STRUCTURE = box-based (old)
   max-leverage: 5.0                  # position up to 5x capital (MIS); risk at the stop stays max 1% of capital
   max-trades-per-day: 2
   trailing-stop-consolidation-range-multiple: 0.5
@@ -377,11 +382,10 @@ rally-day:
   min-range-position: 0.70
   min-room-r: 3
   room-est-risk-atr: 1.0
-  # H13 Total order book (whole-book total buy vs total sell quantity, last 5 minutes)
-  total-book-min-ratio-long: 2.5     # LONG: total buy : total sell >= 2.5
-  total-book-min-ratio-short: 1.5    # SHORT: total sell : total buy >= 1.5
-  total-book-min-persistence: 0.6    # at/above the ratio in >= 60% of samples
-  total-book-min-samples: 12         # >= 1 minute of samples (one per 5 s) before it can pass
+  # Order-book SCORE only (8 points, no hard gate): whole-book total buy vs total sell
+  # quantity, last 5 minutes - 0 points at this ratio, full points at this ratio + 1.5.
+  total-book-min-ratio-long: 2.5     # LONG: score starts at total buy : total sell 2.5
+  total-book-min-ratio-short: 1.5    # SHORT: score starts at total sell : total buy 1.5
   shortlist-size: 30
   # Pick
   min-pick-score: 60
@@ -400,7 +404,8 @@ rally-day:
   max-entries-per-stock: 3
   daily-loss-limit-r: 2
   max-chase-atr: 1.0
-  stop-buffer-atr: 0.3
+  stop-buffer-atr: 0.3              # used only when stop-mode is STRUCTURE
+  stop-mode: PRICE_TIER              # PRICE_TIER = AI-style % of price by price band | STRUCTURE = below the pullback low
   absorb-near-level-atr: 0.5
   flow-min-minutes: 10
   absorb-window-minutes: 10

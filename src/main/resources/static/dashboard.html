@@ -339,7 +339,7 @@
         <div>
             <div class="mtx-title">📈 Swing · Level Retest <span class="dex-badge" id="sw-status-badge">—</span></div>
             <div class="sub mtx-subtitle">Intraday (MIS) · stocks from Momentum's sector selection · trades retests of
-                major daily levels only (previous day high/low, previous week high/low, strong daily S/R) · up to <span id="sw-max-rt">3</span>
+                major levels only from the last 1 year (strong daily support/resistance zones, 52-week high/low) · up to <span id="sw-max-rt">3</span>
                 retests per level · no new entries after <span id="sw-cutoff">14:45</span> · exit by <span id="sw-exit">15:15</span></div>
         </div>
         <div class="mtx-updated sub" id="sw-updated"></div>
@@ -410,7 +410,7 @@
         <div>
             <div class="mtx-title">🏆 Rally of the Day <span class="dex-badge" id="ra-status-badge">—</span></div>
             <div class="sub mtx-subtitle">Intraday (MIS) · scans all Nifty 500 stocks · picks the one stock trending all day
-                on each side (one LONG, one SHORT) · 13 hard gates, then a 100-point score · picks lock from
+                on each side (one LONG, one SHORT) · 12 hard gates, then a 100-point score · picks lock from
                 <span id="ra-pick-start">10:00</span> · buys pullbacks only after absorption + delta flip ·
                 fixed stop-loss and a fixed 1:<span id="ra-target-r">1.5</span> target on the full quantity (no trailing) · no new entries after
                 <span id="ra-cutoff">14:30</span> · exit by <span id="ra-exit">15:15</span></div>
@@ -440,18 +440,17 @@
     <div class="card mtx-card">
         <div class="ct">How a stock becomes the Rally of the Day</div>
         <div class="sub mtx-help">
-            <b>Hard gates (all 13 must pass):</b> tradeable intraday · liquid (≥ ₹20 Cr a day) · price ₹50–10,000 ·
+            <b>Hard gates (all 12 must pass):</b> tradeable intraday · liquid (≥ ₹20 Cr a day) · price ₹50–10,000 ·
             &gt; 2% from the circuit · moved ≥ 1.5% · ≥ 2.5× normal volume for the time of day · above VWAP (below for a short)
             for ≥ 75% of the day · has not gone back below its open · in the top 30% of the day's range · 5-min EMA20 above EMA50 ·
-            ≥ 3R room to the 20-day / 52-week high or circuit · not held by any other strategy ·
-            whole order book total buy : total sell ≥ 2.5 : 1 for a long (total sell : total buy ≥ 1.5 : 1 for a short) for ≥ 60% of 5 min.
+            ≥ 3R room to the 20-day / 52-week high or circuit · not held by any other strategy.
             <br><b>Score (100):</b> volume 15 · order flow 15 · 15-min staircase 12 · shallow pullbacks 12 · strength vs Nifty 12 ·
             news 10 · first-hour breakout 8 · order book 8 · yesterday's setup 8. The leader is locked once it scores ≥ 60 and
             leads the next stock by ≥ 8 points.
             <br><b>Entry:</b> a pullback to VWAP, the 5-min EMA20, the first-hour high or a fresh order block, where heavy selling
             is absorbed and buyers then take control — plus no chasing, room ≥ 3R, an order-book veto check, size by 0.5% risk,
             a real margin check and a fresh-price check. Up to 3 entries per stock; stops for the day at −2R.
-            <br><b>Exit:</b> only the stop-loss (below the pullback low) or the fixed target (entry + 1.5 × risk), on the full
+            <br><b>Exit:</b> only the stop-loss (price-based: 2.0% of price up to ₹130 … 0.5% above ₹1,200) or the fixed target (entry + 1.5 × risk), on the full
             quantity, or the forced exit at the end of the day. The stop is never moved and nothing is booked early.
         </div>
         <div class="ra-feed" id="ra-feed"></div>
@@ -2111,7 +2110,8 @@
         FRESH_PRICE_CHECK: 'Fresh price'
     };
     const SW_LEVEL_NAMES = { PDH: 'Prev day high', PDL: 'Prev day low', PDC: 'Prev day close',
-        PWH: 'Prev week high', PWL: 'Prev week low', DAILY_SR: 'Daily S/R' };
+        PWH: 'Prev week high', PWL: 'Prev week low', DAILY_SR: 'Major S/R (1 yr)',
+        YEAR_HIGH: '52-week high', YEAR_LOW: '52-week low' };
     let swFilter = 'all';
     const swOpen = new Set();
     const swEsc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -2362,7 +2362,7 @@
             </div>`;
         } else {
             pickHtml = `<div class="ra-pick"><div class="ra-note">${raEsc(s.note || ('No stock locked yet. Picks lock from ' + (st.pickStart || '10:00')
-                + ' when the leader passes all 13 gates, scores ≥ ' + (st.minPickScore ?? 60) + ' and leads by ≥ ' + (st.minPickLead ?? 8) + ' points.'))}</div></div>`;
+                + ' when the leader passes all 12 gates, scores ≥ ' + (st.minPickScore ?? 60) + ' and leads by ≥ ' + (st.minPickLead ?? 8) + ' points.'))}</div></div>`;
         }
         let egHtml = '';
         if (eg && eg.gates && eg.gates.length) {
