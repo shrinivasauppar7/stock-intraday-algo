@@ -68,8 +68,15 @@ public class MomentumConfig {
      *  candidates, still in strict sector-priority order. */
     private int maxTradesPerDay = 2;
 
-    /** Per spec: "Initial target should be 1:1.5 Risk-to-Reward." */
+    /** Initial target as a multiple of the risk (set in application.yml; 1.7 = 1:1.7). */
     private double riskRewardRatio = 1.5;
+
+    /** How the stop-loss distance is chosen (all entry gates run the same in both modes):
+     *  STRUCTURE  - beyond the consolidation box + 30% buffer, widened to the noise floor
+     *               if tighter (the previous behaviour, and the default if unset).
+     *  PRICE_TIER - the AI engine's price-based % of price (computeSlPct: 2.0% up to
+     *               Rs.130 ... 0.5% above Rs.1200), the same distance as the tier ceiling. */
+    private String stopMode = "STRUCTURE";
 
     /** Position-size cap as a multiple of capital (MIS leverage). The risk
      *  cap is unchanged - at most 1% of capital is lost at the stop-loss;

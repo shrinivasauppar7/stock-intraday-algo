@@ -28,13 +28,15 @@ import java.util.concurrent.ConcurrentLinkedDeque;
  * RETESTS of them on 5-minute candles (multiple retests per level).
  *
  * LEVELS (computed once per symbol per day, from completed daily candles):
- * MAJOR LEVELS ONLY (per explicit user request):
- *   PDH / PDL        - previous day's high and low
- *   PWH / PWL        - previous calendar week's high and low
+ * MAJOR LEVELS ONLY, from about ONE YEAR of daily candles (per explicit user request):
  *   DAILY_SR         - a zone where >= minLevelTouches (3) daily swing
  *                      pivots (each beating pivotStrength = 3 days on both
  *                      sides) cluster within levelMergeDailyAtr x daily
- *                      ATR, over the last levelLookbackDays (90) days
+ *                      ATR, over the last levelLookbackDays (250 ~ 1 year) days
+ *   YEAR_HIGH / YEAR_LOW - the highest high / lowest low of that same window
+ *                      (52-week high / low), when includeYearHighLow is on
+ *   PDH / PDL and PWH / PWL (previous day / week high and low) are OFF by
+ *   default (usePrevDayLevels / usePrevWeekLevels) - they are not major levels.
  *   The previous day's CLOSE is deliberately NOT used - it is a minor
  *   level, and as a target it cut trades short or failed the room check.
  *   Levels closer than levelMergeDailyAtr x daily ATR are merged.
@@ -304,24 +306,33 @@ public class SwingRetestSignalService {
         double tol = dAtr * config.getLevelMergeDailyAtr();
         List<Level> raw = new ArrayList<>();
 
-        var prev = daily.get(daily.size() - 1);
-        raw.add(new Level("PDH", prev.high()));
-        raw.add(new Level("PDL", prev.low()));
-
-        // Previous calendar week (Mon-Fri before this week's Monday).
-        LocalDate thisMonday = LocalDate.now(IST).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-        String prevMon = thisMonday.minusWeeks(1).toString(), thisMon = thisMonday.toString();
-        var prevWeek = daily.stream().filter(c -> {
-            String d = c.timestamp().substring(0, 10);
-            return d.compareTo(prevMon) >= 0 && d.compareTo(thisMon) < 0;
-        }).toList();
-        if (!prevWeek.isEmpty()) {
-            raw.add(new Level("PWH", prevWeek.stream().mapToDouble(MomentumCandidate.Candle::high).max().orElse(0)));
-            raw.add(new Level("PWL", prevWeek.stream().mapToDouble(MomentumCandidate.Candle::low).min().orElse(0)));
+        if (config.isUsePrevDayLevels()) {                    // off by default - not a major level
+            var prev = daily.get(daily.size() - 1);
+            raw.add(new Level("PDH", prev.high()));
+            raw.add(new Level("PDL", prev.low()));
         }
 
-        // Major daily S/R: cluster swing pivots from the lookback window.
+        if (config.isUsePrevWeekLevels()) {                   // off by default - not a major level
+            // Previous calendar week (Mon-Fri before this week's Monday).
+            LocalDate thisMonday = LocalDate.now(IST).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+            String prevMon = thisMonday.minusWeeks(1).toString(), thisMon = thisMonday.toString();
+            var prevWeek = daily.stream().filter(c -> {
+                String d = c.timestamp().substring(0, 10);
+                return d.compareTo(prevMon) >= 0 && d.compareTo(thisMon) < 0;
+            }).toList();
+            if (!prevWeek.isEmpty()) {
+                raw.add(new Level("PWH", prevWeek.stream().mapToDouble(MomentumCandidate.Candle::high).max().orElse(0)));
+                raw.add(new Level("PWL", prevWeek.stream().mapToDouble(MomentumCandidate.Candle::low).min().orElse(0)));
+            }
+        }
+
+        // Major daily S/R: cluster swing pivots from the ~1-year lookback window.
         var window = daily.subList(Math.max(0, daily.size() - config.getLevelLookbackDays()), daily.size());
+        if (config.isIncludeYearHighLow()) {
+            // 52-week high / low over the same window.
+            raw.add(new Level("YEAR_HIGH", window.stream().mapToDouble(MomentumCandidate.Candle::high).max().orElse(0)));
+            raw.add(new Level("YEAR_LOW", window.stream().mapToDouble(MomentumCandidate.Candle::low).min().orElse(0)));
+        }
         int k = config.getPivotStrength();
         List<Double> pivots = new ArrayList<>();
         for (int i = k; i < window.size() - k; i++) {
@@ -343,7 +354,7 @@ public class SwingRetestSignalService {
         }
 
         // Merge levels within tolerance; keep the more important name/price.
-        List<String> priority = List.of("PWH", "PWL", "PDH", "PDL", "DAILY_SR");
+        List<String> priority = List.of("YEAR_HIGH", "YEAR_LOW", "DAILY_SR", "PWH", "PWL", "PDH", "PDL");
         raw.sort(Comparator.comparingDouble(Level::price));
         List<Level> merged = new ArrayList<>();
         for (Level l : raw) {
